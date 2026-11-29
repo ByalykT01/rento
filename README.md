@@ -1,7 +1,6 @@
 # Rento
 
-A Spring Boot and React foundation for a property rental marketplace. See [the system design](SYSTEM-DESIGN.md) for the planned architecture and release criteria.
-
+A Spring Boot and React foundation for a property rental marketplace.
 ## Run locally
 
 Requires Java 21 or newer, Maven, Node.js 20.19+ or 22.12+, npm and Docker with Compose.
