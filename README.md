@@ -7,7 +7,7 @@ Requires Java 21 or newer, Maven, Node.js 20.19+ or 22.12+, npm and Docker with 
 
 1. Start PostgreSQL with PostGIS using `docker compose up --wait`. This waits for PostgreSQL to accept TCP connections before you start the API.
 2. Start the API using `mvn -f backend/pom.xml spring-boot:run`.
-3. In another terminal run `npm install --prefix web` followed by `npm run dev --prefix web`.
+3. In another terminal run `npm ci --prefix web` followed by `npm run dev --prefix web`.
 4. Open the Vite URL shown in the terminal. The page calls the API and displays the PostGIS version.
 
 The local database credentials are development defaults. Configure `DB_URL`, `DB_USER` and `DB_PASSWORD` for other environments. Database data persists in a Docker volume.
