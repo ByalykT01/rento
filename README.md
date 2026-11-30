@@ -1,6 +1,11 @@
 # Rento
 
 A Spring Boot and React foundation for a property rental marketplace.
+
+## Development conventions
+
+Use the standard tools for routine work. For new business features, prefer Spring Data JPA with Hibernate for entity persistence, Spring Security for authentication and authorization, and Flyway for schema changes. Keep explicit SQL for queries that rely on PostgreSQL or PostGIS, such as map search. Add a library when it covers a substantial need beyond what the existing stack provides. Keep listing ownership, publication and booking rules in the application.
+
 ## Run locally
 
 Requires Java 21 or newer, Maven, Node.js 20.19+ or 22.12+, npm and Docker with Compose.
