@@ -13,6 +13,7 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 @Configuration(proxyBeanMethods = false)
 class OwnerSecurity {
@@ -23,7 +24,9 @@ class OwnerSecurity {
                 .requestMatchers("/api/owner/**").hasRole("OWNER")
                 .anyRequest().permitAll());
         http.exceptionHandling(exceptions -> exceptions
-                .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+                .defaultAuthenticationEntryPointFor(
+                        new HttpStatusEntryPoint(localOwner ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
+                        PathPatternRequestMatcher.withDefaults().matcher("/api/owner/**")));
         if (localOwner) {
             http.formLogin(login -> login.defaultSuccessUrl("/owner", true));
             http.logout(logout -> logout.logoutSuccessUrl("/owner"));
