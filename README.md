@@ -13,3 +13,14 @@ Requires Java 21 or newer, Maven, Node.js 20.19+ or 22.12+, npm and Docker with 
 The local database credentials are development defaults. Configure `DB_URL`, `DB_USER` and `DB_PASSWORD` for other environments. Database data persists in a Docker volume.
 
 Run `mvn -f backend/pom.xml test` and `npm run build --prefix web` to check the builds. To serve the built frontend from Spring Boot, copy the contents of `web/dist` into `backend/target/classes/static` after building the backend. Production packaging and deployment are future work.
+
+## Try listing discovery
+
+After the API has started and run its migrations, load the fictional listings into the local database. You can rerun this command safely.
+
+```bash
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U rento -d rento < dev/discovery-listings.sql
+curl -f 'http://localhost:8080/api/listings?west=21&south=52.23&east=21.04&north=52.26'
+```
+
+This viewport returns the Old Town studio and Riverside apartment. The search includes points on the viewport boundary and returns up to 100 published listings, with a `truncated` flag when more match.
