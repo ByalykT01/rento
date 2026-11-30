@@ -1,0 +1,66 @@
+package pl.rento.owner;
+
+import java.util.UUID;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import org.locationtech.jts.geom.Point;
+
+@Entity
+@Table(name = "listings")
+class OwnerListing {
+    enum Status { DRAFT, PUBLISHED }
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private UUID id;
+
+    @Column(name = "owner_username", updatable = false)
+    private String ownerUsername;
+
+    @Column(nullable = false)
+    private String title;
+
+    private String description;
+
+    @Column(name = "max_guests")
+    private Integer maxGuests;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private Status status;
+
+    @Column(name = "public_location", columnDefinition = "geometry(Point, 4326)")
+    private Point publicLocation;
+
+    protected OwnerListing() {}
+
+    OwnerListing(String ownerUsername) {
+        this.ownerUsername = ownerUsername;
+        this.status = Status.DRAFT;
+    }
+
+    void replaceDetails(String title, String description, Integer maxGuests, Point publicLocation) {
+        this.title = title;
+        this.description = description;
+        this.maxGuests = maxGuests;
+        this.publicLocation = publicLocation;
+    }
+
+    void setPublished(boolean published) {
+        this.status = published ? Status.PUBLISHED : Status.DRAFT;
+    }
+
+    UUID getId() { return id; }
+    String getTitle() { return title; }
+    String getDescription() { return description; }
+    Integer getMaxGuests() { return maxGuests; }
+    Status getStatus() { return status; }
+    Point getPublicLocation() { return publicLocation; }
+}
