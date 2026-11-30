@@ -28,3 +28,18 @@ This viewport returns the Old Town studio and Riverside apartment. The search in
 Open the frontend and pan or zoom to search another area. This first map uses a local background with listing pins and requires no basemap credentials.
 
 Select a pin or a listing title to open its shareable details page. Draft and missing listings both show “Rental unavailable”.
+
+## Try owner publication
+
+With the database running, start the API with the local owner profile. Provide a stable owner username and a password of your choice as environment variables.
+
+```bash
+export RENTO_OWNER_USERNAME=local-owner
+read -rsp 'Local owner password: ' RENTO_OWNER_PASSWORD
+export RENTO_OWNER_PASSWORD
+SPRING_PROFILES_ACTIVE=local-owner mvn -f backend/pom.xml spring-boot:run
+```
+
+Open **Owner dashboard** in the frontend and sign in. Save a draft and add an approximate public longitude and latitude. To see the listing in the initial Warsaw viewport, try longitude `21.01` and latitude `52.24`. Publish it to make it visible in discovery and at its public URL. Unpublish it to return it to a private draft.
+
+The local owner profile binds the API to loopback. Keep the same username across runs to access listings created under that account.

@@ -1,0 +1,45 @@
+.owner {
+  max-width: 44rem;
+  margin: 2rem auto;
+  padding: 0 1rem;
+}
+
+.owner form {
+  display: grid;
+  gap: 1rem;
+  max-width: 34rem;
+}
+
+.owner label {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.owner input,
+.owner textarea,
+.owner button {
+  font: inherit;
+  padding: 0.45rem 0.65rem;
+}
+
+.owner textarea {
+  min-height: 5rem;
+}
+
+.owner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.owner-list {
+  padding: 0;
+  list-style: none;
+}
+
+.owner-list li {
+  border-top: 1px solid #d5dbe0;
+  padding: 1rem 0;
+}

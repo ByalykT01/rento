@@ -1,9 +1,10 @@
 import { StrictMode } from 'react'
 import { ListingDetails } from './ListingDetails'
 import { Discovery } from './Discovery'
+import { OwnerDashboard } from './OwnerDashboard'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, Link, RouterProvider } from '@tanstack/react-router'
 
 function Home() {
   const status = useQuery({
@@ -18,6 +19,7 @@ function Home() {
   return (
     <main>
       <h1>Rento</h1>
+      <Link to="/owner">Owner dashboard</Link>
       <Discovery />
       {status.isPending && <p>Checking the service…</p>}
       {status.isError && <p role="alert">The service is unavailable.</p>}
@@ -35,7 +37,12 @@ const detailsRoute = createRoute({
     return <ListingDetails id={detailsRoute.useParams().id} />
   },
 })
-const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, detailsRoute]) })
+const ownerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/owner',
+  component: OwnerDashboard,
+})
+const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, detailsRoute, ownerRoute]) })
 const queryClient = new QueryClient()
 
 declare module '@tanstack/react-router' {
