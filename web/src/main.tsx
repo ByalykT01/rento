@@ -1,4 +1,5 @@
 import { StrictMode } from 'react'
+import { Discovery } from './Discovery'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
@@ -16,7 +17,7 @@ function Home() {
   return (
     <main>
       <h1>Rento</h1>
-      <p>Property rentals, coming soon.</p>
+      <Discovery />
       {status.isPending && <p>Checking the service…</p>}
       {status.isError && <p role="alert">The service is unavailable.</p>}
       {status.data && <p>Service connected · PostGIS {status.data.postgisVersion}</p>}

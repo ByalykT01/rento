@@ -24,3 +24,5 @@ curl -f 'http://localhost:8080/api/listings?west=21&south=52.23&east=21.04&north
 ```
 
 This viewport returns the Old Town studio and Riverside apartment. The search includes points on the viewport boundary and returns up to 100 published listings, with a `truncated` flag when more match.
+
+Open the frontend and pan or zoom to search another area. This first map uses a local background with listing pins and requires no basemap credentials.

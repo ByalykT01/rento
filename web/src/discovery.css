@@ -1,0 +1,16 @@
+.discovery {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr);
+  gap: 1.5rem;
+}
+
+.discovery-map {
+  min-height: 24rem;
+  border-radius: 0.5rem;
+}
+
+@media (max-width: 44rem) {
+  .discovery {
+    grid-template-columns: 1fr;
+  }
+}

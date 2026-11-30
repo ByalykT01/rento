@@ -1,0 +1,100 @@
+import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Map, Marker } from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import './discovery.css'
+
+type Viewport = { west: number; south: number; east: number; north: number }
+type Listing = { id: string; title: string; longitude: number; latitude: number }
+type SearchResult = { listings: Listing[]; truncated: boolean }
+
+const initialViewport: Viewport = { west: 20.95, south: 52.17, east: 21.10, north: 52.29 }
+const emptyListings: Listing[] = []
+
+export function Discovery() {
+  const container = useRef<HTMLDivElement>(null)
+  const map = useRef<Map | null>(null)
+  const [viewport, setViewport] = useState(initialViewport)
+  const [mapUnavailable, setMapUnavailable] = useState(false)
+  const search = useQuery({
+    queryKey: ['listings', viewport],
+    queryFn: async ({ signal }): Promise<SearchResult> => {
+      const { west, south, east, north } = viewport
+      const response = await fetch(
+        `/api/listings?west=${west}&south=${south}&east=${east}&north=${north}`,
+        { signal },
+      )
+      if (!response.ok) throw new Error('Search unavailable')
+      return response.json()
+    },
+  })
+  const listings = search.data?.listings ?? emptyListings
+
+  useEffect(() => {
+    if (!container.current) return
+
+    let instance: Map
+    try {
+      instance = new Map({
+        container: container.current,
+        bounds: [initialViewport.west, initialViewport.south, initialViewport.east, initialViewport.north],
+        maxBounds: [13.5, 48.5, 24.5, 55.5],
+        dragRotate: false,
+        pitchWithRotate: false,
+        style: {
+          version: 8,
+          sources: {},
+          layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#e7eef4' } }],
+        },
+      })
+    } catch {
+      setMapUnavailable(true)
+      return
+    }
+
+    map.current = instance
+    const updateViewport = () => {
+      const bounds = instance.getBounds()
+      setViewport({
+        west: bounds.getWest(),
+        south: bounds.getSouth(),
+        east: bounds.getEast(),
+        north: bounds.getNorth(),
+      })
+    }
+    instance.on('moveend', updateViewport)
+    updateViewport()
+
+    return () => {
+      map.current = null
+      instance.remove()
+    }
+  }, [])
+
+  useEffect(() => {
+    const instance = map.current
+    if (!instance) return
+
+    const markers = listings.map(listing => {
+      const marker = new Marker().setLngLat([listing.longitude, listing.latitude])
+      marker.getElement().setAttribute('aria-label', listing.title)
+      return marker.addTo(instance)
+    })
+    return () => markers.forEach(marker => marker.remove())
+  }, [listings])
+
+  return (
+    <section className="discovery" aria-label="Find a rental">
+      <div className="discovery-map" ref={container} aria-label="Rental map" hidden={mapUnavailable} />
+      <div aria-live="polite">
+        <h2>Rentals in this area</h2>
+        {mapUnavailable && <p>The map is unavailable. Showing rentals in the initial area.</p>}
+        {search.isPending && <p>Finding rentals…</p>}
+        {search.isError && <p role="alert">Rentals could not be loaded.</p>}
+        {search.isSuccess && listings.length === 0 && <p>No rentals in this area.</p>}
+        {search.data?.truncated && <p>Showing 100 rentals. Zoom in to narrow the search.</p>}
+        {listings.length > 0 && <ul>{listings.map(listing => <li key={listing.id}>{listing.title}</li>)}</ul>}
+      </div>
+    </section>
+  )
+}
