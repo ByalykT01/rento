@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link, useRouter } from '@tanstack/react-router'
 import { Map, Marker } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './discovery.css'
@@ -12,6 +13,7 @@ const initialViewport: Viewport = { west: 20.95, south: 52.17, east: 21.10, nort
 const emptyListings: Listing[] = []
 
 export function Discovery() {
+  const router = useRouter()
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<Map | null>(null)
   const [viewport, setViewport] = useState(initialViewport)
@@ -76,12 +78,16 @@ export function Discovery() {
     if (!instance) return
 
     const markers = listings.map(listing => {
-      const marker = new Marker().setLngLat([listing.longitude, listing.latitude])
-      marker.getElement().setAttribute('aria-label', listing.title)
+      const pin = document.createElement('a')
+      pin.className = 'listing-pin'
+      pin.href = router.buildLocation({ to: '/listings/$id', params: { id: listing.id } }).href
+      pin.setAttribute('aria-label', listing.title)
+      pin.title = listing.title
+      const marker = new Marker({ element: pin }).setLngLat([listing.longitude, listing.latitude])
       return marker.addTo(instance)
     })
     return () => markers.forEach(marker => marker.remove())
-  }, [listings])
+  }, [listings, router])
 
   return (
     <section className="discovery" aria-label="Find a rental">
@@ -93,7 +99,7 @@ export function Discovery() {
         {search.isError && <p role="alert">Rentals could not be loaded.</p>}
         {search.isSuccess && listings.length === 0 && <p>No rentals in this area.</p>}
         {search.data?.truncated && <p>Showing 100 rentals. Zoom in to narrow the search.</p>}
-        {listings.length > 0 && <ul>{listings.map(listing => <li key={listing.id}>{listing.title}</li>)}</ul>}
+        {listings.length > 0 && <ul>{listings.map(listing => <li key={listing.id}><Link to="/listings/$id" params={{ id: listing.id }}>{listing.title}</Link></li>)}</ul>}
       </div>
     </section>
   )

@@ -1,4 +1,5 @@
 import { StrictMode } from 'react'
+import { ListingDetails } from './ListingDetails'
 import { Discovery } from './Discovery'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
@@ -27,7 +28,14 @@ function Home() {
 
 const rootRoute = createRootRoute()
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Home })
-const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) })
+const detailsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/listings/$id',
+  component: function ListingPage() {
+    return <ListingDetails id={detailsRoute.useParams().id} />
+  },
+})
+const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, detailsRoute]) })
 const queryClient = new QueryClient()
 
 declare module '@tanstack/react-router' {

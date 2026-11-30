@@ -14,3 +14,12 @@
     grid-template-columns: 1fr;
   }
 }
+
+.listing-pin {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: #184866;
+  box-shadow: 0 1px 4px #0006;
+}
