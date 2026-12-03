@@ -184,7 +184,12 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
       if (response.status === 401 || response.status === 403) throw new Error('Sign in again to make changes.')
       if (!response.ok) throw new Error('Could not update blocked dates.')
     },
-    onSuccess: () => client.invalidateQueries({ queryKey }),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey }),
+        client.invalidateQueries({ queryKey: ['listings'] }),
+      ])
+    },
   })
 
   function submit(event: FormEvent<HTMLFormElement>) {

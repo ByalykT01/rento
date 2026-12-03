@@ -48,3 +48,11 @@ SPRING_PROFILES_ACTIVE=local-owner mvn -f backend/pom.xml spring-boot:run
 Open **Owner dashboard** in the frontend and sign in. Save a draft and add an approximate public longitude and latitude. To see the listing in the initial Warsaw viewport, try longitude `21.01` and latitude `52.24`. Publish it to make it visible in discovery and at its public URL. Unpublish it to return it to a private draft.
 
 The local owner profile binds the API to loopback. Keep the same username across runs to access listings created under that account.
+
+## Try calendar blocks and date search
+
+1. Publish a listing inside the initial Warsaw viewport. Select **Manage calendar**, enter a Friday check-in and Sunday checkout, and select **Block dates**.
+2. Open **Browse rentals** in a separate browser session and search the same dates. The blocked listing disappears from the map and results. Search again with a Sunday check-in and Monday checkout to see it return. The checkout date is available for the next stay.
+3. Remove the block in the owner dashboard and run the original search again. **Clear dates** returns to browsing all published listings in the viewport.
+
+The viewport API accepts optional `checkIn` and `checkOut` query parameters in `YYYY-MM-DD` format. Supply both dates together. PostgreSQL applies calendar availability before the result limit.

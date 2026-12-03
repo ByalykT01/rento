@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import { Map, Marker } from 'maplibre-gl'
@@ -7,6 +7,7 @@ import './discovery.css'
 
 type Viewport = { west: number; south: number; east: number; north: number }
 type Listing = { id: string; title: string; longitude: number; latitude: number }
+type StayDates = { checkIn: string; checkOut: string }
 type SearchResult = { listings: Listing[]; truncated: boolean }
 
 const initialViewport: Viewport = { west: 20.95, south: 52.17, east: 21.10, north: 52.29 }
@@ -17,15 +18,21 @@ export function Discovery() {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<Map | null>(null)
   const [viewport, setViewport] = useState(initialViewport)
+  const [dates, setDates] = useState<StayDates | null>(null)
+  const [dateError, setDateError] = useState(false)
   const [mapUnavailable, setMapUnavailable] = useState(false)
   const search = useQuery({
-    queryKey: ['listings', viewport],
+    queryKey: ['listings', viewport, dates],
     queryFn: async ({ signal }): Promise<SearchResult> => {
       const { west, south, east, north } = viewport
-      const response = await fetch(
-        `/api/listings?west=${west}&south=${south}&east=${east}&north=${north}`,
-        { signal },
-      )
+      const params = new URLSearchParams({
+        west: String(west), south: String(south), east: String(east), north: String(north),
+      })
+      if (dates) {
+        params.set('checkIn', dates.checkIn)
+        params.set('checkOut', dates.checkOut)
+      }
+      const response = await fetch(`/api/listings?${params}`, { signal })
       if (!response.ok) throw new Error('Search unavailable')
       return response.json()
     },
@@ -89,15 +96,40 @@ export function Discovery() {
     return () => markers.forEach(marker => marker.remove())
   }, [listings, router])
 
+  function applyDates(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    const checkIn = String(fields.get('checkIn'))
+    const checkOut = String(fields.get('checkOut'))
+    if (checkIn >= checkOut) {
+      setDateError(true)
+      return
+    }
+    setDateError(false)
+    if (dates?.checkIn === checkIn && dates.checkOut === checkOut) {
+      void search.refetch()
+    } else {
+      setDates({ checkIn, checkOut })
+    }
+  }
+
   return (
     <section className="discovery" aria-label="Find a rental">
+      <form className="discovery-dates" aria-label="Stay dates" onSubmit={applyDates}
+        onReset={() => { setDates(null); setDateError(false) }}>
+        <label>Check-in <input name="checkIn" type="date" max="9999-12-31" required /></label>
+        <label>Checkout <input name="checkOut" type="date" max="9999-12-31" required /></label>
+        <button type="submit">Search dates</button>
+        <button type="reset">Clear dates</button>
+        {dateError && <p role="alert">Choose a checkout date after check-in.</p>}
+      </form>
       <div className="discovery-map" ref={container} aria-label="Rental map" hidden={mapUnavailable} />
       <div aria-live="polite">
         <h2>Rentals in this area</h2>
         {mapUnavailable && <p>The map is unavailable. Showing rentals in the initial area.</p>}
         {search.isPending && <p>Finding rentals…</p>}
         {search.isError && <p role="alert">Rentals could not be loaded.</p>}
-        {search.isSuccess && listings.length === 0 && <p>No rentals in this area.</p>}
+        {search.isSuccess && listings.length === 0 && <p>{dates ? 'No rentals available for these dates in this area.' : 'No rentals in this area.'}</p>}
         {search.data?.truncated && <p>Showing 100 rentals. Zoom in to narrow the search.</p>}
         {listings.length > 0 && <ul>{listings.map(listing => <li key={listing.id}><Link to="/listings/$id" params={{ id: listing.id }}>{listing.title}</Link></li>)}</ul>}
       </div>
