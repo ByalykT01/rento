@@ -62,3 +62,9 @@ The viewport API accepts optional `checkIn` and `checkOut` query parameters in `
 Run the demo locally with fictional credentials, listings, locations, and calendar blocks. The app links to its [demo privacy notice](web/public/privacy.html). The owner account is configured locally and held in memory. PostgreSQL retains listing and calendar records across restarts. On a disposable demo database, `docker compose down --volumes` removes all stored listings and calendar blocks.
 
 Before processing real user data, identify the controller and privacy contact, document each purpose and lawful basis, set retention periods for live data, logs and backups, and identify recipients and any international transfers. Use those details to publish the privacy notice and establish procedures for rights requests, security incidents, and any processor agreements required for the deployment. [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj) · [EDPB guidance on individual rights](https://www.edpb.europa.eu/sme/be-compliant/respect-individuals-rights_en)
+
+## License
+
+Rento’s source code is available under the [MIT License](LICENSE).
+
+The project-authored prose in this README and the demo privacy notice, and the fictional listing data in [`dev/discovery-listings.sql`](dev/discovery-listings.sql), are available under CC BY 4.0. Credit Taras Byalyk, link to the license, and indicate any changes when sharing the material. [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
