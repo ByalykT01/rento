@@ -1,3 +1,6 @@
+import '@mantine/core/styles.css'
+import '@mantine/dates/styles.css'
+import { MantineProvider, type MantineColorSchemeManager } from '@mantine/core'
 import { StrictMode } from 'react'
 import { ListingDetails } from './ListingDetails'
 import { Discovery } from './Discovery'
@@ -44,6 +47,13 @@ const ownerRoute = createRoute({
 })
 const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, detailsRoute, ownerRoute]) })
 const queryClient = new QueryClient()
+const colorSchemeManager: MantineColorSchemeManager = {
+  get: defaultColorScheme => defaultColorScheme,
+  set: () => {},
+  clear: () => {},
+  subscribe: () => {},
+  unsubscribe: () => {},
+}
 
 declare module '@tanstack/react-router' {
   interface Register { router: typeof router }
@@ -51,6 +61,8 @@ declare module '@tanstack/react-router' {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>
+    <MantineProvider colorSchemeManager={colorSchemeManager}>
+      <QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>
+    </MantineProvider>
   </StrictMode>,
 )
