@@ -12,6 +12,8 @@ type Draft = {
   latitude: number | null
 }
 type Listing = Draft & { id: string; status: 'DRAFT' | 'PUBLISHED' }
+type BlockDates = { checkIn: string; checkOut: string }
+type Block = BlockDates & { id: string }
 type Edit = { id?: string; draft: Draft }
 type Command = { edit: Edit } | { id: string; published: boolean }
 
@@ -43,6 +45,7 @@ export function OwnerDashboard() {
 
 function OwnedListings({ session }: { session: Session }) {
   const client = useQueryClient()
+  const [calendarId, setCalendarId] = useState<string | null>(null)
   const [edit, setEdit] = useState<Edit | null>(null)
   const listings = useQuery({
     queryKey: ['owner-listings', session.username],
@@ -142,11 +145,78 @@ function OwnedListings({ session }: { session: Session }) {
                   onClick={() => save.mutate({ id: listing.id, published: listing.status === 'DRAFT' })}>
                   {listing.status === 'DRAFT' ? 'Publish' : 'Unpublish'}
                 </button>
+                <button type="button" aria-expanded={calendarId === listing.id}
+                  onClick={() => setCalendarId(calendarId === listing.id ? null : listing.id)}>
+                  {calendarId === listing.id ? 'Hide calendar' : 'Manage calendar'}
+                </button>
               </div>
+              {calendarId === listing.id && <OwnerCalendar session={session} listingId={listing.id} />}
             </li>
           ))}
         </ul>
       )}
     </>
+  )
+}
+
+function OwnerCalendar({ session, listingId }: { session: Session; listingId: string }) {
+  const client = useQueryClient()
+  const url = `/api/owner/listings/${listingId}/blocks`
+  const queryKey = ['owner-blocks', session.username, listingId]
+  const blocks = useQuery({
+    queryKey,
+    queryFn: async ({ signal }): Promise<Block[]> => {
+      const response = await fetch(url, { signal })
+      if (!response.ok) throw new Error('Could not load blocked dates.')
+      return response.json()
+    },
+  })
+  const change = useMutation({
+    mutationFn: async (command: BlockDates | { remove: string }) => {
+      const removing = 'remove' in command
+      const response = await fetch(removing ? `${url}/${command.remove}` : url, {
+        method: removing ? 'DELETE' : 'POST',
+        headers: { 'Content-Type': 'application/json', [session.csrfHeader]: session.csrfToken },
+        body: removing ? undefined : JSON.stringify(command),
+      })
+      if (response.status === 409) throw new Error('These dates overlap an existing block.')
+      if (response.status === 400) throw new Error('Choose a checkout date after check-in.')
+      if (response.status === 401 || response.status === 403) throw new Error('Sign in again to make changes.')
+      if (!response.ok) throw new Error('Could not update blocked dates.')
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey }),
+  })
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    change.mutate({ checkIn: String(fields.get('checkIn')), checkOut: String(fields.get('checkOut')) })
+  }
+
+  return (
+    <section aria-label="Listing calendar">
+      <h3>Blocked dates</h3>
+      <form onSubmit={submit}>
+        <label>Check-in <input name="checkIn" type="date" max="9999-12-31" required /></label>
+        <label>Checkout <input name="checkOut" type="date" max="9999-12-31" required /></label>
+        <button type="submit" disabled={change.isPending}>Block dates</button>
+      </form>
+      {change.isError && <p role="alert">{change.error.message}</p>}
+      {blocks.isPending && <p role="status">Loading blocked dates…</p>}
+      {blocks.isError && <p role="alert">{blocks.error.message}</p>}
+      {blocks.data?.length === 0 && <p>No dates blocked.</p>}
+      {blocks.data && blocks.data.length > 0 && (
+        <ul>
+          {blocks.data.map(block => (
+            <li key={block.id}>
+              {block.checkIn} to {block.checkOut}{' '}
+              <button type="button" disabled={change.isPending}
+                aria-label={`Remove block from ${block.checkIn} to ${block.checkOut}`}
+                onClick={() => change.mutate({ remove: block.id })}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
