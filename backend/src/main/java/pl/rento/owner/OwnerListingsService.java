@@ -3,6 +3,7 @@ package pl.rento.owner;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.persistence.EntityManager;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
@@ -20,8 +21,11 @@ class OwnerListingsService {
 
     private final OwnerListingRepository listings;
 
-    OwnerListingsService(OwnerListingRepository listings) {
+    private final EntityManager entities;
+
+    OwnerListingsService(OwnerListingRepository listings, EntityManager entities) {
         this.listings = listings;
+        this.entities = entities;
     }
 
     @Transactional(readOnly = true)
@@ -35,7 +39,9 @@ class OwnerListingsService {
     public Listing create(String owner, Draft draft) {
         OwnerListing listing = new OwnerListing(owner);
         draft.validated().applyTo(listing);
-        return Listing.from(listings.save(listing));
+        OwnerListing saved = listings.save(listing);
+        entities.persist(new ListingUnit(saved.getId()));
+        return Listing.from(saved);
     }
 
     @Transactional

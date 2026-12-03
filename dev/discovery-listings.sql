@@ -1,3 +1,5 @@
+BEGIN;
+
 INSERT INTO listings (id, title, status, description, max_guests, public_location)
 VALUES
     ('3f65dc9a-0a35-4f02-adbd-708b2faab001', 'Old Town studio', 'PUBLISHED', 'A compact studio near the Old Town square.', 2,
@@ -12,3 +14,13 @@ ON CONFLICT (id) DO UPDATE SET
     description = COALESCE(listings.description, EXCLUDED.description),
     max_guests = COALESCE(listings.max_guests, EXCLUDED.max_guests)
 WHERE listings.description IS NULL OR listings.max_guests IS NULL;
+
+INSERT INTO listing_units (listing_id)
+VALUES
+    ('3f65dc9a-0a35-4f02-adbd-708b2faab001'),
+    ('3f65dc9a-0a35-4f02-adbd-708b2faab002'),
+    ('3f65dc9a-0a35-4f02-adbd-708b2faab003'),
+    ('3f65dc9a-0a35-4f02-adbd-708b2faab004')
+ON CONFLICT DO NOTHING;
+
+COMMIT;
