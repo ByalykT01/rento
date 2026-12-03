@@ -27,6 +27,7 @@ class OwnerSecurity {
                 .defaultAuthenticationEntryPointFor(
                         new HttpStatusEntryPoint(localOwner ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
                         PathPatternRequestMatcher.withDefaults().matcher("/api/owner/**")));
+        http.requestCache(cache -> cache.disable());
         if (localOwner) {
             http.formLogin(login -> login.defaultSuccessUrl("/owner", true));
             http.logout(logout -> logout.logoutSuccessUrl("/owner"));

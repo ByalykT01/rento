@@ -47,7 +47,7 @@ SPRING_PROFILES_ACTIVE=local-owner mvn -f backend/pom.xml spring-boot:run
 
 Open **Owner dashboard** in the frontend and sign in. Save a draft and add an approximate public longitude and latitude. To see the listing in the initial Warsaw viewport, try longitude `21.01` and latitude `52.24`. Publish it to make it visible in discovery and at its public URL. Unpublish it to return it to a private draft.
 
-The local owner profile binds the API to loopback. Keep the same username across runs to access listings created under that account.
+The API binds to loopback by default. Keep the same username across runs to access listings created under that account.
 
 ## Try calendar blocks and date search
 
@@ -56,3 +56,9 @@ The local owner profile binds the API to loopback. Keep the same username across
 3. Remove the block in the owner dashboard and run the original search again. **Clear dates** returns to browsing all published listings in the viewport.
 
 The viewport API accepts optional `checkIn` and `checkOut` query parameters in `YYYY-MM-DD` format. Supply both dates together. PostgreSQL applies calendar availability before the result limit.
+
+## Demo privacy
+
+Run the demo locally with fictional credentials, listings, locations, and calendar blocks. The app links to its [demo privacy notice](web/public/privacy.html). The owner account is configured locally and held in memory. PostgreSQL retains listing and calendar records across restarts. On a disposable demo database, `docker compose down --volumes` removes all stored listings and calendar blocks.
+
+Before processing real user data, identify the controller and privacy contact, document each purpose and lawful basis, set retention periods for live data, logs and backups, and identify recipients and any international transfers. Use those details to publish the privacy notice and establish procedures for rights requests, security incidents, and any processor agreements required for the deployment. [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj) · [EDPB guidance on individual rights](https://www.edpb.europa.eu/sme/be-compliant/respect-individuals-rights_en)
