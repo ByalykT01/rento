@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 interface OwnerListingRepository extends JpaRepository<OwnerListing, UUID> {
+    boolean existsByIdAndOwnerUsername(UUID id, String ownerUsername);
+
     List<OwnerListing> findAllByOwnerUsernameOrderByTitleAscIdAsc(String ownerUsername);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
