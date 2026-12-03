@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import pl.rento.inventory.StayDates;
+
 @RestController
 @Profile("local-owner")
 @RequestMapping("/api/owner/listings/{id}/blocks")
@@ -44,10 +46,9 @@ class OwnerCalendarController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    Block add(Principal owner, @PathVariable UUID id, @RequestBody Dates dates) {
+    Block add(Principal owner, @PathVariable UUID id, @RequestBody StayDates dates) {
         requireOwnership(owner, id);
-        if (dates.checkIn() == null || dates.checkOut() == null || !dates.checkIn().isBefore(dates.checkOut())
-                || dates.checkIn().getYear() < 1 || dates.checkOut().getYear() > 9999) {
+        if (!dates.isValid()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid stay dates");
         }
         var block = new Block(UUID.randomUUID(), dates.checkIn(), dates.checkOut());
@@ -77,6 +78,5 @@ class OwnerCalendarController {
         }
     }
 
-    record Dates(LocalDate checkIn, LocalDate checkOut) {}
     record Block(UUID id, LocalDate checkIn, LocalDate checkOut) {}
 }
