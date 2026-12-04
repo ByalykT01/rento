@@ -1,9 +1,9 @@
-package pl.rento.discovery;
+package pl.rento.inventory;
 
-final class ListingAvailability {
+public final class ListingAvailability {
     private ListingAvailability() {}
 
-    static final String BLOCK_EXISTS = """
+    public static final String BLOCK_EXISTS = """
             EXISTS (
                 SELECT 1 FROM unit_calendar calendar
                 WHERE calendar.unit_id = listings.id

@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
@@ -28,6 +29,9 @@ class OwnerSecurity {
                         new HttpStatusEntryPoint(localOwner ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
                         PathPatternRequestMatcher.withDefaults().matcher("/api/owner/**")));
         http.requestCache(cache -> cache.disable());
+        // Quote requests are anonymous and consume JSON. They use no authority from the owner's session.
+        http.csrf(csrf -> csrf.ignoringRequestMatchers(
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/listings/{id}/stay-quotes")));
         if (localOwner) {
             http.formLogin(login -> login.defaultSuccessUrl("/owner", true));
             http.logout(logout -> logout.logoutSuccessUrl("/owner"));
