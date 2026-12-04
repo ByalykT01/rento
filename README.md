@@ -57,6 +57,10 @@ The API binds to loopback by default. Keep the same username across runs to acce
 
 The viewport API accepts optional `checkIn` and `checkOut` query parameters in `YYYY-MM-DD` format. Supply both dates together. PostgreSQL applies calendar availability before the result limit.
 
+## Try a stay estimate
+
+Set a nightly rate in PLN when editing an owner draft and publish the listing. Search for dates and open the listing from its map pin or search result to see the estimate. You can also choose dates directly on a listing page. The seeded Old Town studio costs PLN 250 per night, so a Friday check-in and Sunday checkout total PLN 500 if both nights are available. Blocking either night makes the estimate unavailable.
+
 ## Demo privacy
 
 Run the demo locally with fictional credentials, listings, locations, and calendar blocks. The app links to its [demo privacy notice](web/public/privacy.html). The owner account is configured locally and held in memory. PostgreSQL retains listing and calendar records across restarts. On a disposable demo database, `docker compose down --volumes` removes all stored listings and calendar blocks.

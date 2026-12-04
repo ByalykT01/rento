@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { StayEstimate, type StayEstimateProps } from './StayEstimate'
 
 type Details = {
   id: string
@@ -8,7 +9,7 @@ type Details = {
   maxGuests: number | null
 }
 
-export function ListingDetails({ id }: { id: string }) {
+export function ListingDetails({ id, checkIn, checkOut }: StayEstimateProps) {
   const listing = useQuery({
     queryKey: ['listing', id],
     gcTime: 0,
@@ -30,6 +31,7 @@ export function ListingDetails({ id }: { id: string }) {
           <h1>{listing.data.title}</h1>
           {listing.data.maxGuests !== null && <p>Guest capacity: {listing.data.maxGuests}</p>}
           {listing.data.description && <p>{listing.data.description}</p>}
+          <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={id} checkIn={checkIn} checkOut={checkOut} />
         </article>
       ) : <h1>Rental unavailable</h1>)}
     </main>

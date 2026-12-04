@@ -36,8 +36,13 @@ const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', com
 const detailsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/listings/$id',
+  validateSearch: (search: Record<string, unknown>): { checkIn?: string; checkOut?: string } => ({
+    checkIn: typeof search.checkIn === 'string' ? search.checkIn : undefined,
+    checkOut: typeof search.checkOut === 'string' ? search.checkOut : undefined,
+  }),
   component: function ListingPage() {
-    return <ListingDetails id={detailsRoute.useParams().id} />
+    const { checkIn, checkOut } = detailsRoute.useSearch()
+    return <ListingDetails id={detailsRoute.useParams().id} checkIn={checkIn} checkOut={checkOut} />
   },
 })
 const ownerRoute = createRoute({

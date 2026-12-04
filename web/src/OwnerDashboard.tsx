@@ -191,6 +191,7 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
       await Promise.all([
         client.invalidateQueries({ queryKey }),
         client.invalidateQueries({ queryKey: ['listings'] }),
+        client.invalidateQueries({ queryKey: ['listing', listingId] }),
       ])
     },
   })
