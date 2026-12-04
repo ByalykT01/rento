@@ -15,12 +15,13 @@ ON CONFLICT (id) DO UPDATE SET
     max_guests = COALESCE(listings.max_guests, EXCLUDED.max_guests)
 WHERE listings.description IS NULL OR listings.max_guests IS NULL;
 
-INSERT INTO listing_units (listing_id)
+INSERT INTO listing_units (listing_id, nightly_rate_grosz)
 VALUES
-    ('3f65dc9a-0a35-4f02-adbd-708b2faab001'),
-    ('3f65dc9a-0a35-4f02-adbd-708b2faab002'),
-    ('3f65dc9a-0a35-4f02-adbd-708b2faab003'),
-    ('3f65dc9a-0a35-4f02-adbd-708b2faab004')
-ON CONFLICT DO NOTHING;
+    ('3f65dc9a-0a35-4f02-adbd-708b2faab001', 25000),
+    ('3f65dc9a-0a35-4f02-adbd-708b2faab002', 34000),
+    ('3f65dc9a-0a35-4f02-adbd-708b2faab003', 28000),
+    ('3f65dc9a-0a35-4f02-adbd-708b2faab004', 21000)
+ON CONFLICT (listing_id) DO UPDATE SET nightly_rate_grosz = EXCLUDED.nightly_rate_grosz
+WHERE listing_units.nightly_rate_grosz IS NULL;
 
 COMMIT;

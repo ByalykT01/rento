@@ -10,6 +10,7 @@ type Draft = {
   maxGuests: number | null
   longitude: number | null
   latitude: number | null
+  nightlyRatePln: number | null
 }
 type Listing = Draft & { id: string; status: 'DRAFT' | 'PUBLISHED' }
 type BlockDates = { checkIn: string; checkOut: string }
@@ -65,7 +66,7 @@ function OwnedListings({ session }: { session: Session }) {
         body: JSON.stringify('edit' in command ? command.edit.draft : { published: command.published }),
       })
       if (response.status === 409) throw new Error('Set a public location before publishing.')
-      if (response.status === 400) throw new Error('Check the title, guest capacity, and coordinates.')
+      if (response.status === 400) throw new Error('Check the title, guest capacity, nightly rate, and coordinates.')
       if (response.status === 401 || response.status === 403) throw new Error('Sign in again to make changes.')
       if (!response.ok) throw new Error('Could not save your listing.')
     },
@@ -94,6 +95,7 @@ function OwnedListings({ session }: { session: Session }) {
         maxGuests: numberOrNull('maxGuests'),
         longitude: numberOrNull('longitude'),
         latitude: numberOrNull('latitude'),
+        nightlyRatePln: numberOrNull('nightlyRatePln'),
       },
     } })
   }
@@ -107,6 +109,7 @@ function OwnedListings({ session }: { session: Session }) {
           <label>Title <input name="title" defaultValue={edit.draft.title} maxLength={120} required /></label>
           <label>Description <textarea name="description" defaultValue={edit.draft.description ?? ''} maxLength={4000} /></label>
           <label>Guest capacity <input name="maxGuests" type="number" min={1} max={2147483647} defaultValue={edit.draft.maxGuests ?? ''} /></label>
+          <label>Nightly rate (PLN) <input name="nightlyRatePln" type="number" min="0.01" max="21474836.47" step="0.01" defaultValue={edit.draft.nightlyRatePln ?? ''} /></label>
           <fieldset>
             <legend>Public map location</legend>
             <p>Use an approximate point near the property. These coordinates will appear on the public map.</p>
@@ -121,7 +124,7 @@ function OwnedListings({ session }: { session: Session }) {
       ) : (
         <button type="button" disabled={save.isPending} onClick={() => {
           save.reset()
-          setEdit({ draft: { title: '', description: '', maxGuests: null, longitude: null, latitude: null } })
+          setEdit({ draft: { title: '', description: '', maxGuests: null, longitude: null, latitude: null, nightlyRatePln: null } })
         }}>New draft</button>
       )}
       {save.isError && <p role="alert">{save.error.message}</p>}

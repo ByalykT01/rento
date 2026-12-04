@@ -1,9 +1,9 @@
 package pl.rento.owner;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
-import jakarta.persistence.EntityManager;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
@@ -21,11 +21,8 @@ class OwnerListingsService {
 
     private final OwnerListingRepository listings;
 
-    private final EntityManager entities;
-
-    OwnerListingsService(OwnerListingRepository listings, EntityManager entities) {
+    OwnerListingsService(OwnerListingRepository listings) {
         this.listings = listings;
-        this.entities = entities;
     }
 
     @Transactional(readOnly = true)
@@ -39,9 +36,7 @@ class OwnerListingsService {
     public Listing create(String owner, Draft draft) {
         OwnerListing listing = new OwnerListing(owner);
         draft.validated().applyTo(listing);
-        OwnerListing saved = listings.save(listing);
-        entities.persist(new ListingUnit(saved.getId()));
-        return Listing.from(saved);
+        return Listing.from(listings.save(listing));
     }
 
     @Transactional
@@ -65,7 +60,8 @@ class OwnerListingsService {
         return Listing.from(listing);
     }
 
-    record Draft(String title, String description, Integer maxGuests, Double longitude, Double latitude) {
+    record Draft(String title, String description, Integer maxGuests, Double longitude, Double latitude,
+                 BigDecimal nightlyRatePln) {
         Draft validated() {
             String trimmedTitle = title == null ? "" : title.strip();
             String trimmedDescription = description == null ? null : description.strip();
@@ -79,22 +75,40 @@ class OwnerListingsService {
                          && latitude >= -90 && latitude <= 90)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid public location");
             }
-            return new Draft(trimmedTitle, trimmedDescription, maxGuests, longitude, latitude);
+            return new Draft(trimmedTitle, trimmedDescription, maxGuests, longitude, latitude, nightlyRatePln);
         }
 
         void applyTo(OwnerListing listing) {
+            Integer rate = nightlyRateGrosz();
             Point location = longitude == null ? null : WGS84.createPoint(new Coordinate(longitude, latitude));
             listing.replaceDetails(title, description, maxGuests, location);
+            listing.getUnit().setNightlyRateGrosz(rate);
+        }
+
+        private Integer nightlyRateGrosz() {
+            if (nightlyRatePln == null) {
+                return null;
+            }
+            try {
+                int rate = nightlyRatePln.scaleByPowerOfTen(2).intValueExact();
+                if (rate > 0) {
+                    return rate;
+                }
+            } catch (ArithmeticException exception) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid nightly rate", exception);
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nightly rate must be positive");
         }
     }
 
     record Listing(UUID id, String title, String description, Integer maxGuests, OwnerListing.Status status,
-                   Double longitude, Double latitude) {
+                   Double longitude, Double latitude, BigDecimal nightlyRatePln) {
         static Listing from(OwnerListing listing) {
             Point location = listing.getPublicLocation();
+            Integer rate = listing.getUnit().getNightlyRateGrosz();
             return new Listing(listing.getId(), listing.getTitle(), listing.getDescription(), listing.getMaxGuests(),
                     listing.getStatus(), location == null ? null : location.getX(),
-                    location == null ? null : location.getY());
+                    location == null ? null : location.getY(), rate == null ? null : BigDecimal.valueOf(rate, 2));
         }
     }
 }
