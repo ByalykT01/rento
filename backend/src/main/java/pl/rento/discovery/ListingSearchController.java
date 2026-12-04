@@ -42,14 +42,7 @@ class ListingSearchController {
         var parameters = new ArrayList<Object>(List.of(west, south, east, north));
         String availability = "";
         if (dates != null) {
-            availability = """
-                      AND NOT EXISTS (
-                          SELECT 1 FROM unit_calendar calendar
-                          WHERE calendar.unit_id = listings.id
-                            AND daterange(calendar.check_in, calendar.check_out, '[)')
-                                && daterange(?, ?, '[)')
-                      )
-                    """;
+            availability = "AND NOT " + ListingAvailability.BLOCK_EXISTS;
             parameters.add(dates.checkIn());
             parameters.add(dates.checkOut());
         }
