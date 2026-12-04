@@ -25,7 +25,7 @@ export function OwnerDashboard() {
     queryFn: async ({ signal }): Promise<Session | 'disabled' | 'signed-out'> => {
       const response = await fetch('/api/owner/session', { signal })
       if (response.status === 401) return 'signed-out'
-      if (response.status === 404) return 'disabled'
+      if (response.status === 403 || response.status === 404) return 'disabled'
       if (!response.ok) throw new Error('Could not check the owner session.')
       return response.json()
     },

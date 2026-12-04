@@ -49,6 +49,19 @@ Open **Owner dashboard** in the frontend and sign in. Save a draft and add an ap
 
 The API binds to loopback by default. Keep the same username across runs to access listings created under that account.
 
+## Try renter sign-in
+
+Start the API with a fictional renter account, then open the home page and select **Sign in as a renter**.
+
+```bash
+export RENTO_RENTER_USERNAME=local-renter
+read -rsp 'Local renter password: ' RENTO_RENTER_PASSWORD
+export RENTO_RENTER_PASSWORD
+SPRING_PROFILES_ACTIVE=local-renter mvn -f backend/pom.xml spring-boot:run
+```
+
+The home page shows the signed-in username and a sign-out link. To try both roles together, set both pairs of credentials with distinct usernames and use `SPRING_PROFILES_ACTIVE=local-owner,local-renter`. Separate browser sessions let you switch between the owner and renter views without signing out.
+
 ## Try calendar blocks and date search
 
 1. Publish a listing inside the initial Warsaw viewport. Select **Manage calendar**, enter a Friday check-in and Sunday checkout, and select **Block dates**.
@@ -67,7 +80,7 @@ The quote API accepts `POST /api/listings/{id}/stay-quotes` with `checkIn` and `
 
 ## Demo privacy
 
-Run the demo locally with fictional credentials, listings, locations, and calendar blocks. The app links to its [demo privacy notice](web/public/privacy.html). The owner account is configured locally and held in memory. PostgreSQL retains listing and calendar records across restarts. On a disposable demo database, `docker compose down --volumes` removes all stored listings, calendar blocks, and quotes.
+Run the demo locally with fictional credentials, listings, locations, and calendar blocks. The app links to its [demo privacy notice](web/public/privacy.html). The owner and renter accounts are configured locally and held in memory. PostgreSQL retains listing and calendar records across restarts. On a disposable demo database, `docker compose down --volumes` removes all stored listings, calendar blocks, and quotes.
 
 Before processing real user data, identify the controller and privacy contact, document each purpose and lawful basis, set retention periods for live data, logs and backups, and identify recipients and any international transfers. Use those details to publish the privacy notice and establish procedures for rights requests, security incidents, and any processor agreements required for the deployment. [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj) · [EDPB guidance on individual rights](https://www.edpb.europa.eu/sme/be-compliant/respect-individuals-rights_en)
 

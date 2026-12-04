@@ -1,6 +1,9 @@
 package pl.rento.owner;
 
-import org.springframework.beans.factory.annotation.Value;
+import java.util.ArrayList;
+
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -21,37 +24,53 @@ class OwnerSecurity {
     @Bean
     SecurityFilterChain security(HttpSecurity http, Environment environment) throws Exception {
         boolean localOwner = environment.matchesProfiles("local-owner");
+        boolean localRenter = environment.matchesProfiles("local-renter");
         http.authorizeHttpRequests(requests -> requests
                 .requestMatchers("/api/owner/**").hasRole("OWNER")
+                .requestMatchers("/api/renter/**").hasRole("RENTER")
                 .anyRequest().permitAll());
         http.exceptionHandling(exceptions -> exceptions
                 .defaultAuthenticationEntryPointFor(
                         new HttpStatusEntryPoint(localOwner ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
-                        PathPatternRequestMatcher.withDefaults().matcher("/api/owner/**")));
+                        PathPatternRequestMatcher.withDefaults().matcher("/api/owner/**"))
+                .defaultAuthenticationEntryPointFor(
+                        new HttpStatusEntryPoint(localRenter ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
+                        PathPatternRequestMatcher.withDefaults().matcher("/api/renter/**")));
         http.requestCache(cache -> cache.disable());
         // Quote requests are anonymous and consume JSON. They use no authority from the owner's session.
         http.csrf(csrf -> csrf.ignoringRequestMatchers(
                 PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/listings/{id}/stay-quotes")));
-        if (localOwner) {
-            http.formLogin(login -> login.defaultSuccessUrl("/owner", true));
-            http.logout(logout -> logout.logoutSuccessUrl("/owner"));
+        if (localOwner || localRenter) {
+            var ownerHome = new SimpleUrlAuthenticationSuccessHandler("/owner");
+            var renterHome = new SimpleUrlAuthenticationSuccessHandler("/");
+            http.formLogin(login -> login.successHandler((request, response, auth) -> {
+                var home = auth.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_OWNER")) ? ownerHome : renterHome;
+                home.onAuthenticationSuccess(request, response, auth);
+            }));
+            http.logout(logout -> logout.logoutSuccessUrl(localRenter ? "/" : "/owner"));
         }
         return http.build();
     }
 
     @Bean
-    @Profile("local-owner")
-    UserDetailsService ownerAccount(
-            @Value("${RENTO_OWNER_USERNAME}") String username,
-            @Value("${RENTO_OWNER_PASSWORD}") String password) {
+    @Profile({"local-owner", "local-renter"})
+    UserDetailsService demoAccounts(Environment environment) {
+        var accounts = new ArrayList<UserDetails>();
+        if (environment.matchesProfiles("local-owner")) accounts.add(account(environment, "OWNER"));
+        if (environment.matchesProfiles("local-renter")) accounts.add(account(environment, "RENTER"));
+        return new InMemoryUserDetailsManager(accounts);
+    }
+
+    private UserDetails account(Environment environment, String role) {
+        String prefix = "RENTO_" + role + "_";
+        String username = environment.getRequiredProperty(prefix + "USERNAME");
+        String password = environment.getRequiredProperty(prefix + "PASSWORD");
         if (username.isBlank() || password.isBlank()) {
-            throw new IllegalArgumentException("Local owner credentials must be nonempty");
+            throw new IllegalArgumentException("Local " + role + " credentials must be nonempty");
         }
-        var encoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
-        var owner = User.withUsername(username.strip())
-                .password(encoder.encode(password))
-                .roles("OWNER")
+        return User.withUsername(username.strip())
+                .password(PasswordEncoderFactories.createDelegatingPasswordEncoder().encode(password))
+                .roles(role)
                 .build();
-        return new InMemoryUserDetailsManager(owner);
     }
 }
