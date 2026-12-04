@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { skipToken, useQuery } from '@tanstack/react-query'
+import { useEffect, useState, type FormEvent } from 'react'
+import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 
 export type StayEstimateProps = {
@@ -13,6 +13,19 @@ type Estimate = {
   nights: number
   nightlyRateGrosz: number
   totalGrosz: number
+}
+
+type Quote = {
+  id: string
+  expiresAt: string
+  price: Estimate
+}
+
+const pricingErrors: Partial<Record<number, string>> = {
+  400: 'Choose a valid check-in date and a later checkout date.',
+  404: 'Rental unavailable.',
+  409: 'This rental is unavailable for those dates.',
+  422: 'Price unavailable.',
 }
 
 const pln = new Intl.NumberFormat('en', { style: 'currency', currency: 'PLN' })
@@ -33,10 +46,8 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
     queryFn: checkIn && checkOut ? async ({ signal }): Promise<Estimate | string> => {
       const params = new URLSearchParams({ checkIn, checkOut })
       const response = await fetch(`/api/listings/${encodeURIComponent(id)}/stay-estimate?${params}`, { signal })
-      if (response.status === 400) return 'Choose a valid check-in date and a later checkout date.'
-      if (response.status === 404) return 'Rental unavailable.'
-      if (response.status === 409) return 'This rental is unavailable for those dates.'
-      if (response.status === 422) return 'Price unavailable.'
+      const error = pricingErrors[response.status]
+      if (error) return error
       if (!response.ok) throw new Error('Could not load the stay estimate')
       return response.json()
     } : skipToken,
@@ -81,6 +92,58 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
               </p>
         )}
       </div>
+      {formState === 'applied' && checkIn && checkOut && (
+        <StayQuote id={id} checkIn={checkIn} checkOut={checkOut}
+          canRequest={estimate.isSuccess && typeof estimate.data !== 'string'}
+          checkingEstimate={estimate.isFetching} />
+      )}
     </section>
+  )
+}
+
+function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Required<StayEstimateProps> & {
+  canRequest: boolean
+  checkingEstimate: boolean
+}) {
+  const [expiredQuoteId, setExpiredQuoteId] = useState<string>()
+  const quote = useMutation({
+    mutationFn: async (): Promise<Quote> => {
+      const response = await fetch(`/api/listings/${encodeURIComponent(id)}/stay-quotes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ checkIn, checkOut }),
+      })
+      if (!response.ok) throw new Error(pricingErrors[response.status] ?? 'Could not get a price quote.')
+      return response.json()
+    },
+  })
+
+  const currentQuote = quote.data
+  useEffect(() => {
+    if (!currentQuote) return
+    const remaining = Date.parse(currentQuote.expiresAt) - Date.now()
+    const timeout = window.setTimeout(() => setExpiredQuoteId(currentQuote.id), Math.max(0, remaining))
+    return () => window.clearTimeout(timeout)
+  }, [currentQuote])
+
+  return (
+    <>
+      {canRequest && (
+        <button type="button" disabled={quote.isPending || checkingEstimate} onClick={() => quote.mutate()}>
+          {currentQuote ? 'Get a new quote' : 'Get a price quote'}
+        </button>
+      )}
+      <div aria-live="polite">
+        {quote.isPending && <p>Requesting a price quote…</p>}
+        {quote.isError && <p>{quote.error.message}</p>}
+        {currentQuote && (currentQuote.id === expiredQuoteId ? <p>This quote has expired.</p> : (
+          <p>
+            <strong>Quoted total {formatGrosz(currentQuote.price.totalGrosz)}</strong>
+            {' · '}Expires at {new Date(currentQuote.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.
+            {' '}Availability can change.
+          </p>
+        ))}
+      </div>
+    </>
   )
 }

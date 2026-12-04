@@ -61,9 +61,13 @@ The viewport API accepts optional `checkIn` and `checkOut` query parameters in `
 
 Set a nightly rate in PLN when editing an owner draft and publish the listing. Search for dates and open the listing from its map pin or search result to see the estimate. You can also choose dates directly on a listing page. The seeded Old Town studio costs PLN 250 per night, so a Friday check-in and Sunday checkout total PLN 500 if both nights are available. Blocking either night makes the estimate unavailable.
 
+Select **Get a price quote** to record the current price for those dates. The quote expires after 15 minutes. Owners can still change rates or block dates while a quote is active.
+
+The quote API accepts `POST /api/listings/{id}/stay-quotes` with `checkIn` and `checkOut` in a JSON body. Read the stored price from the response's `Location` URL while the quote is active. The URL returns `404` after expiry.
+
 ## Demo privacy
 
-Run the demo locally with fictional credentials, listings, locations, and calendar blocks. The app links to its [demo privacy notice](web/public/privacy.html). The owner account is configured locally and held in memory. PostgreSQL retains listing and calendar records across restarts. On a disposable demo database, `docker compose down --volumes` removes all stored listings and calendar blocks.
+Run the demo locally with fictional credentials, listings, locations, and calendar blocks. The app links to its [demo privacy notice](web/public/privacy.html). The owner account is configured locally and held in memory. PostgreSQL retains listing and calendar records across restarts. On a disposable demo database, `docker compose down --volumes` removes all stored listings, calendar blocks, and quotes.
 
 Before processing real user data, identify the controller and privacy contact, document each purpose and lawful basis, set retention periods for live data, logs and backups, and identify recipients and any international transfers. Use those details to publish the privacy notice and establish procedures for rights requests, security incidents, and any processor agreements required for the deployment. [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj) · [EDPB guidance on individual rights](https://www.edpb.europa.eu/sme/be-compliant/respect-individuals-rights_en)
 
