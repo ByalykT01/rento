@@ -4,8 +4,11 @@ public final class ListingAvailability {
     private ListingAvailability() {}
 
     public static final String RELEASE_EXPIRED = """
-            DELETE FROM unit_calendar c USING reservation_holds h
-            WHERE c.hold_id = h.quote_id AND c.unit_id = ? AND h.expires_at <= statement_timestamp()
+            WITH elapsed AS (
+                SELECT quote_id FROM reservation_holds WHERE unit_id = ? AND booking_status = 'HELD'
+                  AND expires_at <= statement_timestamp() FOR UPDATE
+            )
+            DELETE FROM unit_calendar c USING elapsed WHERE c.hold_id = elapsed.quote_id
             """;
 
     public static final String BLOCK_EXISTS = """
@@ -13,7 +16,7 @@ public final class ListingAvailability {
                 SELECT 1 FROM unit_calendar calendar
                 WHERE calendar.unit_id = listings.id
                   AND (calendar.hold_id IS NULL OR EXISTS (SELECT 1 FROM reservation_holds h
-                      WHERE h.quote_id = calendar.hold_id AND h.expires_at > statement_timestamp()))
+                      WHERE h.quote_id = calendar.hold_id AND (h.booking_status <> 'HELD' OR h.expires_at > statement_timestamp())))
                   AND daterange(calendar.check_in, calendar.check_out, '[)')
                       && daterange(?, ?, '[)')
             )

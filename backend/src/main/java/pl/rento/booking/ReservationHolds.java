@@ -39,7 +39,7 @@ class ReservationHolds {
     private static final String SELECT_HOLD = """
             SELECT quote_id, unit_id, check_in, check_out, expires_at, currency,
                    nightly_rate_grosz::bigint * (check_out - check_in) AS total_grosz
-            FROM reservation_holds WHERE renter = ? AND expires_at > statement_timestamp()
+            FROM reservation_holds WHERE renter = ? AND booking_status = 'HELD' AND expires_at > statement_timestamp()
             """;
 
     @GetMapping

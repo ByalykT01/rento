@@ -1,0 +1,79 @@
+package pl.rento.booking;
+
+import java.security.Principal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@Profile("local-renter")
+@RequestMapping("/api/renter/bookings")
+class DemoCheckout {
+    private final JdbcClient jdbc;
+
+    DemoCheckout(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    private static final String SELECT_BOOKING = """
+            SELECT h.quote_id AS id, l.title, h.check_in, h.check_out, h.currency,
+                   h.nightly_rate_grosz::bigint * (h.check_out - h.check_in) AS total_grosz,
+                   h.booking_status AS status
+            FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
+            WHERE h.renter = ?
+            """;
+
+    @GetMapping
+    List<Booking> list(Principal renter) {
+        return jdbc.sql(SELECT_BOOKING + " AND h.booking_status <> 'HELD' ORDER BY h.check_in, h.quote_id")
+                .param(renter.getName()).query(Booking.class).list();
+    }
+
+    @PutMapping("/{id}")
+    @Transactional
+    public Booking pay(Principal renter, @PathVariable UUID id, @RequestBody Payment payment) {
+        if (payment.outcome() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        String username = renter.getName();
+        var booking = jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ? FOR UPDATE OF h")
+                .params(username, id).query(Booking.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!booking.status().equals("HELD")) return booking;
+
+        // Check the deadline after acquiring the lock, including time spent waiting for another checkout.
+        boolean active = jdbc.sql("SELECT expires_at > clock_timestamp() FROM reservation_holds WHERE quote_id = ?")
+                .param(id).query(Boolean.class).single();
+        if (!active) throw new ResponseStatusException(HttpStatus.GONE, "Hold expired");
+        if (payment.outcome() == Outcome.DECLINE) {
+            throw new ResponseStatusException(HttpStatus.PAYMENT_REQUIRED, "Demo payment declined");
+        }
+        jdbc.sql("UPDATE reservation_holds SET booking_status = 'CAPTURE_PENDING' WHERE quote_id = ?")
+                .param(id).update();
+        return jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ?").params(username, id).query(Booking.class).single();
+    }
+
+    // Local simulator: each authorized payment captures successfully, including after an app restart.
+    @Scheduled(fixedDelay = 1000)
+    void captureAuthorizedPayments() {
+        jdbc.sql("""
+                UPDATE reservation_holds SET booking_status = 'CONFIRMED' WHERE booking_status = 'CAPTURE_PENDING'
+                """).update();
+    }
+
+    enum Outcome { APPROVE, DECLINE }
+    record Payment(Outcome outcome) {}
+    record Booking(UUID id, String title, LocalDate checkIn, LocalDate checkOut, String currency,
+                   long totalGrosz, String status) {}
+}

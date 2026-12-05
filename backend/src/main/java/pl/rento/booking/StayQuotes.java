@@ -52,7 +52,7 @@ class StayQuotes {
     void removeExpired() {
         // Keep a consumed quote ID until both its quote and its hold have expired.
         jdbc.sql("""
-                DELETE FROM reservation_holds h WHERE expires_at <= statement_timestamp()
+                DELETE FROM reservation_holds h WHERE booking_status = 'HELD' AND expires_at <= statement_timestamp()
                   AND NOT EXISTS (SELECT 1 FROM stay_quotes q WHERE q.id = h.quote_id
                                   AND q.expires_at > statement_timestamp())
                 """).update();
