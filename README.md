@@ -82,9 +82,17 @@ The quote API accepts `POST /api/listings/{id}/stay-quotes` with `checkIn` and `
 
 Sign in as a local renter, open a listing with a nightly rate, and request a quote. Select **Hold dates for 10 minutes** to accept the quoted total. The home page lists your active holds and their deadlines. The hold survives signing out. During the hold, other renters and owners cannot claim overlapping nights. A stay starting on the checkout date can still go ahead.
 
-If the price changes before acceptance, review the new quote and select the hold button again. Expired holds release the dates automatically. Payment and booking confirmation are future steps.
+If the price changes before acceptance, review the new quote and select the hold button again. Expired holds release the dates automatically.
 
 The API accepts `PUT /api/renter/holds/{quoteId}` with the renter session cookie and the CSRF header returned by `GET /api/renter/session`. Retrying an accepted quote returns the same active hold and deadline. `GET /api/renter/holds` lists the current renter’s active holds.
+
+## Try a demo payment
+
+From **Your active holds** on the home page, select **Pay with demo funds**. The app keeps the agreed price and protects the dates while a local worker captures the simulated payment. **Your bookings** shows the confirmation. To exercise a failure, select **Simulate decline** and retry before the original hold expires. The demo collects no card details and moves no money.
+
+The renter API accepts `PUT /api/renter/bookings/{quoteId}` with the session CSRF header and JSON `{"outcome":"APPROVE"}` or `{"outcome":"DECLINE"}`. Repeating an approved payment returns the existing booking. Read its status in `GET /api/renter/bookings`.
+
+For the checkout regression test, point `RENTO_TEST_DB_URL` at a disposable PostGIS database and run `mvn -f backend/pom.xml test`. The test exercises capture, expiry cleanup and repeated payment requests.
 
 ## Demo privacy
 

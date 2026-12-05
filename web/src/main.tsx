@@ -31,7 +31,7 @@ function Home() {
         <p>Signed in as {renter.data.username} · <a href="/logout">Sign out</a></p>
       )}
       {renter.isError && <p role="alert">Could not check renter sign-in.</p>}
-      {renter.data && typeof renter.data === 'object' && <ActiveHolds username={renter.data.username} />}
+      {renter.data && typeof renter.data === 'object' && <ActiveHolds session={renter.data} />}
       <Discovery />
       {status.isPending && <p>Checking the service…</p>}
       {status.isError && <p role="alert">The service is unavailable.</p>}

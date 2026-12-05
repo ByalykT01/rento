@@ -1,9 +1,19 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+
+import type { RenterSession } from './renterSession'
+
+type Booking = { id: string; title: string; checkIn: string; checkOut: string; currency: string; totalGrosz: number; status: 'CAPTURE_PENDING' | 'CONFIRMED' }
+
+function amount(stay: Pick<Hold, 'currency' | 'totalGrosz'>) {
+  return new Intl.NumberFormat('en', { style: 'currency', currency: stay.currency }).format(stay.totalGrosz / 100)
+}
 
 export type Hold = { quoteId: string; unitId: string; checkIn: string; checkOut: string; expiresAt: string; currency: string; totalGrosz: number }
 
-export function ActiveHolds({ username }: { username: string }) {
+export function ActiveHolds({ session }: { session: RenterSession }) {
+  const { username } = session
+  const client = useQueryClient()
   const holds = useQuery({
     queryKey: ['active-holds', username],
     queryFn: async ({ signal }): Promise<Hold[]> => {
@@ -16,15 +26,51 @@ export function ActiveHolds({ username }: { username: string }) {
       return first ? Math.max(1000, Date.parse(first.expiresAt) - Date.now()) : false
     },
   })
-  if (holds.isError) return <p role="alert">Could not load your holds.</p>
-  if (!holds.data?.length) return null
-  return <section><h2>Your active holds</h2><ul>{holds.data.map(hold => (
-    <li key={hold.quoteId}>
-      <Link to="/listings/$id" params={{ id: hold.unitId }} search={{ checkIn: hold.checkIn, checkOut: hold.checkOut }}>
-        {hold.checkIn} to {hold.checkOut}
-      </Link>
-      {' · '}{new Intl.NumberFormat('en', { style: 'currency', currency: hold.currency }).format(hold.totalGrosz / 100)}
-      {' · Held until '}{new Date(hold.expiresAt).toLocaleTimeString()}
-    </li>
-  ))}</ul></section>
+  const bookings = useQuery({
+    queryKey: ['bookings', username],
+    queryFn: async ({ signal }): Promise<Booking[]> => {
+      const response = await fetch('/api/renter/bookings', { signal })
+      if (!response.ok) throw new Error('Could not load your bookings.')
+      return response.json()
+    },
+    refetchInterval: query => query.state.data?.some(row => row.status === 'CAPTURE_PENDING') ? 1000 : false,
+  })
+  const checkout = useMutation({
+    mutationFn: async ({ id, outcome }: { id: string; outcome: 'APPROVE' | 'DECLINE' }) => {
+      const response = await fetch(`/api/renter/bookings/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', [session.csrfHeader]: session.csrfToken },
+        body: JSON.stringify({ outcome }),
+      })
+      if (response.status === 402) throw new Error('Demo payment declined. You can retry while the hold is active.')
+      if (response.status === 410 || response.status === 404) throw new Error('Your hold is no longer available.')
+      if (!response.ok) throw new Error('Could not confirm payment. Check your bookings or try again.')
+    },
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['active-holds', username] }),
+        client.invalidateQueries({ queryKey: ['bookings', username] }),
+      ])
+    },
+  })
+  return <>
+    {holds.isError && <p role="alert">Could not load your holds.</p>}
+    {!!holds.data?.length && <section><h2>Your active holds</h2><ul>{holds.data.map(hold => (
+      <li key={hold.quoteId}>
+        <Link to="/listings/$id" params={{ id: hold.unitId }} search={{ checkIn: hold.checkIn, checkOut: hold.checkOut }}>
+          {hold.checkIn} to {hold.checkOut}
+        </Link>
+        {' · '}{amount(hold)}{' · Held until '}{new Date(hold.expiresAt).toLocaleTimeString()}{' '}
+        <button disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</button>{' '}
+        <button disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</button>
+      </li>
+    ))}</ul></section>}
+    {checkout.isError && <p role="alert">{checkout.error.message}</p>}
+    {bookings.isError && <p role="alert">Could not load your bookings.</p>}
+    {!!bookings.data?.length && <section aria-live="polite"><h2>Your bookings</h2><ul>{bookings.data.map(booking => (
+      <li key={booking.id}>
+        {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {booking.status === 'CONFIRMED' ? 'Confirmed' : 'Processing demo payment…'}
+      </li>
+    ))}</ul></section>}
+  </>
 }
