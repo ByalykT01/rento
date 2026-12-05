@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+
+import { useRenterSession } from './renterSession'
+import type { Hold } from './ActiveHolds'
 
 export type StayEstimateProps = {
   id: string
@@ -118,6 +121,42 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
     },
   })
 
+  const renter = useRenterSession()
+  const client = useQueryClient()
+  const hold = useMutation({
+    mutationFn: async (accepted: Quote): Promise<Hold> => {
+      if (!renter.data || typeof renter.data === 'string') throw new Error('Sign in as a renter.')
+      const response = await fetch(`/api/renter/holds/${accepted.id}`, {
+        method: 'PUT',
+        headers: { [renter.data.csrfHeader]: renter.data.csrfToken },
+      })
+      if (response.status === 412) {
+        quote.mutate()
+        throw new Error('The rate changed. Review the new price before holding these dates.')
+      }
+      if (response.status === 410) throw new Error('This quote is no longer available. Request a new quote.')
+      if (response.status === 403 || response.status === 401) throw new Error('Sign in again to hold these dates.')
+      if (!response.ok) throw new Error(pricingErrors[response.status] ?? 'Could not hold these dates. Try again.')
+      return response.json()
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['listings'] })
+      void client.invalidateQueries({ queryKey: ['active-holds'] })
+      void client.invalidateQueries({ queryKey: ['listing', id, 'stay-estimate'] })
+    },
+  })
+  const [expiredHoldId, setExpiredHoldId] = useState<string>()
+  useEffect(() => {
+    if (!hold.data) return
+    const { quoteId, expiresAt } = hold.data
+    const timer = window.setTimeout(() => {
+      setExpiredHoldId(quoteId)
+      void client.invalidateQueries({ queryKey: ['listing', id, 'stay-estimate'] })
+      void client.invalidateQueries({ queryKey: ['listings'] })
+    }, Math.max(0, Date.parse(expiresAt) - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [hold.data, client, id])
+
   const currentQuote = quote.data
   useEffect(() => {
     if (!currentQuote) return
@@ -129,14 +168,21 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
   return (
     <>
       {canRequest && (
-        <button type="button" disabled={quote.isPending || checkingEstimate} onClick={() => quote.mutate()}>
+        <button type="button" disabled={quote.isPending || hold.isPending || checkingEstimate} onClick={() => { hold.reset(); quote.mutate() }}>
           {currentQuote ? 'Get a new quote' : 'Get a price quote'}
         </button>
       )}
       <div aria-live="polite">
+        {hold.data && <p>{expiredHoldId === hold.data.quoteId ? 'Your hold has expired.' :
+          `Your dates are held for ${formatGrosz(hold.data.totalGrosz)} until ${new Date(hold.data.expiresAt).toLocaleTimeString()}.`}</p>}
+        {hold.isError && <p>{hold.error.message}</p>}
+        {currentQuote && !hold.data && currentQuote.id !== expiredQuoteId && renter.data && typeof renter.data === 'object' && (
+          <button type="button" disabled={hold.isPending} onClick={() => hold.mutate(currentQuote)}>Hold dates for 10 minutes</button>
+        )}
+        {currentQuote && renter.data === 'signed-out' && <p><a href="/login">Sign in as a renter to hold dates</a></p>}
         {quote.isPending && <p>Requesting a price quote…</p>}
         {quote.isError && <p>{quote.error.message}</p>}
-        {currentQuote && (currentQuote.id === expiredQuoteId ? <p>This quote has expired.</p> : (
+        {currentQuote && !hold.data && (currentQuote.id === expiredQuoteId ? <p>This quote has expired.</p> : (
           <p>
             <strong>Quoted total {formatGrosz(currentQuote.price.totalGrosz)}</strong>
             {' · '}Expires at {new Date(currentQuote.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.

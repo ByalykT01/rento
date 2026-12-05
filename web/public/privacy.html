@@ -15,6 +15,8 @@
       <p>If you request a price quote, the local database stores the listing, dates, and quoted rate. The quote expires after 15 minutes, and the app removes expired quotes periodically.</p>
       <h2>Owner and renter sign-in</h2>
       <p>The demo uses a session cookie to keep you signed in and protect authenticated actions. Signing out ends the session. You can also clear or block the cookie in your browser settings. Owner and renter sign-in requires the cookie.</p>
+      <h2>Reservation holds</h2>
+      <p>When you hold dates, the local database stores your fictional renter username, the unit, stay dates, quote ID, price and expiry. The dates are held for ten minutes. Signing out leaves the deadline in place. A background task removes the record after both the hold and quote expire.</p>
       <h2>Listings and calendar blocks</h2>
       <p>The local database stores the test owner username with their listings and stores any calendar blocks they add. Published listing details and pins are visible to anyone who can reach the demo. You can unpublish a listing or remove a calendar block in the owner dashboard. The demo operator can reset the local database to remove all demo records.</p>
     </main>

@@ -78,6 +78,14 @@ Select **Get a price quote** to record the current price for those dates. The qu
 
 The quote API accepts `POST /api/listings/{id}/stay-quotes` with `checkIn` and `checkOut` in a JSON body. Read the stored price from the response's `Location` URL while the quote is active. The URL returns `404` after expiry.
 
+## Try a reservation hold
+
+Sign in as a local renter, open a listing with a nightly rate, and request a quote. Select **Hold dates for 10 minutes** to accept the quoted total. The home page lists your active holds and their deadlines. The hold survives signing out. During the hold, other renters and owners cannot claim overlapping nights. A stay starting on the checkout date can still go ahead.
+
+If the price changes before acceptance, review the new quote and select the hold button again. Expired holds release the dates automatically. Payment and booking confirmation are future steps.
+
+The API accepts `PUT /api/renter/holds/{quoteId}` with the renter session cookie and the CSRF header returned by `GET /api/renter/session`. Retrying an accepted quote returns the same active hold and deadline. `GET /api/renter/holds` lists the current renter’s active holds.
+
 ## Demo privacy
 
 Run the demo locally with fictional credentials, listings, locations, and calendar blocks. The app links to its [demo privacy notice](web/public/privacy.html). The owner and renter accounts are configured locally and held in memory. PostgreSQL retains listing and calendar records across restarts. On a disposable demo database, `docker compose down --volumes` removes all stored listings, calendar blocks, and quotes.

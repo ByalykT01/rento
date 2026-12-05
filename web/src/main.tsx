@@ -3,6 +3,8 @@ import '@mantine/dates/styles.css'
 import { MantineProvider, type MantineColorSchemeManager } from '@mantine/core'
 import { StrictMode } from 'react'
 import { ListingDetails } from './ListingDetails'
+import { ActiveHolds } from './ActiveHolds'
+import { useRenterSession } from './renterSession'
 import { Discovery } from './Discovery'
 import { OwnerDashboard } from './OwnerDashboard'
 import { createRoot } from 'react-dom/client'
@@ -10,17 +12,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { createRootRoute, createRoute, createRouter, Link, RouterProvider } from '@tanstack/react-router'
 
 function Home() {
-  const renter = useQuery({
-    queryKey: ['renter-session'],
-    retry: false,
-    queryFn: async ({ signal }): Promise<{ username: string } | 'signed-out' | null> => {
-      const response = await fetch('/api/renter/session', { signal })
-      if (response.status === 401) return 'signed-out'
-      if (response.status === 403 || response.status === 404) return null
-      if (!response.ok) throw new Error('Could not check renter sign-in.')
-      return response.json()
-    },
-  })
+  const renter = useRenterSession()
   const status = useQuery({
     queryKey: ['status'],
     queryFn: async ({ signal }) => {
@@ -39,6 +31,7 @@ function Home() {
         <p>Signed in as {renter.data.username} · <a href="/logout">Sign out</a></p>
       )}
       {renter.isError && <p role="alert">Could not check renter sign-in.</p>}
+      {renter.data && typeof renter.data === 'object' && <ActiveHolds username={renter.data.username} />}
       <Discovery />
       {status.isPending && <p>Checking the service…</p>}
       {status.isError && <p role="alert">The service is unavailable.</p>}
