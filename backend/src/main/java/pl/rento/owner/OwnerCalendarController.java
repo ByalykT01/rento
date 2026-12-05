@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import pl.rento.inventory.ListingAvailability;
 import pl.rento.inventory.StayDates;
 
 @RestController
@@ -38,7 +39,7 @@ class OwnerCalendarController {
         return jdbc.query("""
                 SELECT id, check_in, check_out
                 FROM unit_calendar
-                WHERE unit_id = ?
+                WHERE unit_id = ? AND hold_id IS NULL
                 ORDER BY check_in
                 """, (row, index) -> new Block(row.getObject("id", UUID.class),
                         row.getObject("check_in", LocalDate.class), row.getObject("check_out", LocalDate.class)), id);
@@ -52,6 +53,7 @@ class OwnerCalendarController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid stay dates");
         }
         var block = new Block(UUID.randomUUID(), dates.checkIn(), dates.checkOut());
+        jdbc.update(ListingAvailability.RELEASE_EXPIRED, id);
         int inserted = jdbc.update("""
                 INSERT INTO unit_calendar (id, unit_id, check_in, check_out)
                 VALUES (?, ?, ?, ?)
@@ -67,7 +69,7 @@ class OwnerCalendarController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void remove(Principal owner, @PathVariable UUID id, @PathVariable UUID blockId) {
         requireOwnership(owner, id);
-        if (jdbc.update("DELETE FROM unit_calendar WHERE id = ? AND unit_id = ?", blockId, id) == 0) {
+        if (jdbc.update("DELETE FROM unit_calendar WHERE id = ? AND unit_id = ? AND hold_id IS NULL", blockId, id) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Block unavailable");
         }
     }

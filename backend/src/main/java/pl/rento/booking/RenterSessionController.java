@@ -2,6 +2,7 @@ package pl.rento.booking;
 
 import java.security.Principal;
 
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -10,9 +11,9 @@ import org.springframework.web.bind.annotation.RestController;
 @Profile("local-renter")
 public class RenterSessionController {
     @GetMapping("/api/renter/session")
-    Session session(Principal principal) {
-        return new Session(principal.getName());
+    Session session(Principal principal, CsrfToken csrf) {
+        return new Session(principal.getName(), csrf.getHeaderName(), csrf.getToken());
     }
 
-    record Session(String username) {}
+    record Session(String username, String csrfHeader, String csrfToken) {}
 }
