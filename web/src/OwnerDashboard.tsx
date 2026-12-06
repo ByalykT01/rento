@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import './owner.css'
@@ -81,7 +81,7 @@ function OwnedListings({ session }: { session: Session }) {
     },
   })
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const numberOrNull = (field: string) => {
@@ -206,7 +206,7 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
     },
   })
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     change.mutate({ checkIn: String(fields.get('checkIn')), checkOut: String(fields.get('checkOut')) })

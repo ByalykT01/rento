@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type SubmitEvent } from 'react'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 
@@ -57,7 +57,7 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
     } : skipToken,
   })
 
-  function applyDates(event: FormEvent<HTMLFormElement>) {
+  function applyDates(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const nextCheckIn = String(fields.get('checkIn'))

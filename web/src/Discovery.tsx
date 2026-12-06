@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import { Map, Marker } from 'maplibre-gl'
@@ -96,7 +96,7 @@ export function Discovery() {
     return () => markers.forEach(marker => marker.remove())
   }, [dates, listings, router])
 
-  function applyDates(event: FormEvent<HTMLFormElement>) {
+  function applyDates(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const checkIn = String(fields.get('checkIn'))
