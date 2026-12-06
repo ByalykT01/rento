@@ -7,9 +7,12 @@ A local demo for short-term rentals, built with Spring Boot, React, and PostgreS
 Requires Java 21+, Maven, Node.js 20.19+ or 22.12+, npm, and Docker Compose.
 
 ```sh
+cp -n .env.example .env
 docker compose up --wait
 mvn -f backend/pom.xml spring-boot:run
 ```
+
+If you already have a `.env`, add any missing settings from `.env.example`.
 
 In another terminal, start the frontend and open the URL printed by Vite.
 
@@ -26,15 +29,9 @@ docker compose exec -T db psql -v ON_ERROR_STOP=1 -U rento -d rento < dev/discov
 
 ## Demo accounts
 
-Anyone can browse listings and request a quote. To enable the owner and renter accounts, set the following variables and restart the API from the same shell. Use distinct fictional usernames and keep them stable across runs to access existing demo records.
+Spring Boot reads the project-root `.env` at startup. The template enables both demo accounts and lists their credentials. Use plain `KEY=value` lines without shell quoting or `export`. Keep usernames distinct and stable across runs to access existing demo records. Git ignores `.env`.
 
-```sh
-export RENTO_OWNER_USERNAME=local-owner
-export RENTO_OWNER_PASSWORD=demo-owner-password
-export RENTO_RENTER_USERNAME=local-renter
-export RENTO_RENTER_PASSWORD=demo-renter-password
-SPRING_PROFILES_ACTIVE=local-owner,local-renter mvn -f backend/pom.xml spring-boot:run
-```
+Anyone can browse listings and request a quote.
 
 - **Owner dashboard** lets owners create listings, set nightly rates, publish listings, and block dates.
 - **Renter sign-in** lets renters hold quoted dates for 10 minutes and pay with demo funds from the home page. Confirmed stays appear under **Your bookings**.
@@ -48,7 +45,7 @@ mvn -f backend/pom.xml test
 npm run build --prefix web
 ```
 
-Set `RENTO_TEST_DB_URL` to a disposable PostGIS database to include the checkout integration test. The API binds to loopback by default. Override the database connection with `DB_URL`, `DB_USER`, and `DB_PASSWORD`.
+Set `RENTO_TEST_DB_URL` to a disposable PostGIS database to include the checkout integration test. The API binds to loopback by default. Configure its database connection in `.env` with `DB_URL`, `DB_USER`, and `DB_PASSWORD`. Process environment variables take precedence when set.
 
 Use Flyway for schema changes, Spring Data JPA for entity persistence, and Spring Security for authentication and authorization. Keep PostgreSQL-specific queries in SQL.
 
