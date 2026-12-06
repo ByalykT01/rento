@@ -1,3 +1,4 @@
+import { Alert, Button } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
@@ -54,19 +55,19 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
     },
   })
   return <>
-    {holds.isError && <p role="alert">Could not load your holds.</p>}
+    {holds.isError && <Alert color="red">Could not load your holds.</Alert>}
     {!!holds.data?.length && <section><h2>Your active holds</h2><ul>{holds.data.map(hold => (
       <li key={hold.quoteId}>
         <Link to="/listings/$id" params={{ id: hold.unitId }} search={{ checkIn: hold.checkIn, checkOut: hold.checkOut }}>
           {hold.checkIn} to {hold.checkOut}
         </Link>
         {' · '}{amount(hold)}{' · Held until '}{new Date(hold.expiresAt).toLocaleTimeString()}{' '}
-        <button disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</button>{' '}
-        <button disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</button>
+        <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</Button>{' '}
+        <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</Button>
       </li>
     ))}</ul></section>}
-    {checkout.isError && <p role="alert">{checkout.error.message}</p>}
-    {bookings.isError && <p role="alert">Could not load your bookings.</p>}
+    {checkout.isError && <Alert color="red">{checkout.error.message}</Alert>}
+    {bookings.isError && <Alert color="red">Could not load your bookings.</Alert>}
     {!!bookings.data?.length && <section aria-live="polite"><h2>Your bookings</h2><ul>{bookings.data.map(booking => (
       <li key={booking.id}>
         {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {booking.status === 'CONFIRMED' ? 'Confirmed' : 'Processing demo payment…'}

@@ -1,6 +1,6 @@
 import '@mantine/core/styles.css'
 import '@mantine/dates/styles.css'
-import { MantineProvider, type MantineColorSchemeManager } from '@mantine/core'
+import { Alert, MantineProvider, type MantineColorSchemeManager } from '@mantine/core'
 import { StrictMode } from 'react'
 import { ListingDetails } from './ListingDetails'
 import { ActiveHolds } from './ActiveHolds'
@@ -30,11 +30,11 @@ function Home() {
       {renter.data && typeof renter.data === 'object' && (
         <p>Signed in as {renter.data.username} · <a href="/logout">Sign out</a></p>
       )}
-      {renter.isError && <p role="alert">Could not check renter sign-in.</p>}
+      {renter.isError && <Alert color="red">Could not check renter sign-in.</Alert>}
       {renter.data && typeof renter.data === 'object' && <ActiveHolds session={renter.data} />}
       <Discovery />
       {status.isPending && <p>Checking the service…</p>}
-      {status.isError && <p role="alert">The service is unavailable.</p>}
+      {status.isError && <Alert color="red">The service is unavailable.</Alert>}
       {status.data && <p>Service connected · PostGIS {status.data.postgisVersion}</p>}
     </main>
   )

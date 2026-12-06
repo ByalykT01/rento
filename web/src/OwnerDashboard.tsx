@@ -1,3 +1,5 @@
+import { Alert, Button, Fieldset, Textarea, TextInput } from '@mantine/core'
+import { DatePickerInput } from '@mantine/dates'
 import { useState, type SubmitEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -37,7 +39,7 @@ export function OwnerDashboard() {
       <Link to="/">Browse rentals</Link>
       <h1>Your listings</h1>
       {session.isPending && <p role="status">Checking your session…</p>}
-      {session.isError && <p role="alert">Could not check your session.</p>}
+      {session.isError && <Alert color="red">Could not check your session.</Alert>}
       {session.data === 'disabled' && <p>Owner tools are unavailable.</p>}
       {session.data === 'signed-out' && <a href="/login">Sign in as an owner</a>}
       {session.data && typeof session.data !== 'string' && <OwnedListings session={session.data} />}
@@ -107,30 +109,29 @@ function OwnedListings({ session }: { session: Session }) {
       {edit ? (
         <form key={edit.id ?? 'new'} onSubmit={submit}>
           <h2>{edit.id ? 'Edit draft' : 'New draft'}</h2>
-          <label>Title <input name="title" defaultValue={edit.draft.title} maxLength={120} required /></label>
-          <label>Description <textarea name="description" defaultValue={edit.draft.description ?? ''} maxLength={4000} /></label>
-          <label>Guest capacity <input name="maxGuests" type="number" min={1} max={2147483647} defaultValue={edit.draft.maxGuests ?? ''} /></label>
-          <label>Nightly rate (PLN) <input name="nightlyRatePln" type="number" min="0.01" max="21474836.47" step="0.01" defaultValue={edit.draft.nightlyRatePln ?? ''} /></label>
-          <fieldset>
-            <legend>Public map location</legend>
+          <TextInput label="Title" name="title" defaultValue={edit.draft.title} maxLength={120} required />
+          <Textarea label="Description" name="description" defaultValue={edit.draft.description ?? ''} maxLength={4000} rows={3} />
+          <TextInput label="Guest capacity" name="maxGuests" type="number" min={1} max={2147483647} defaultValue={edit.draft.maxGuests ?? ''} />
+          <TextInput label="Nightly rate (PLN)" name="nightlyRatePln" type="number" min="0.01" max="21474836.47" step="0.01" defaultValue={edit.draft.nightlyRatePln ?? ''} />
+          <Fieldset legend="Public map location">
             <p>Use an approximate point near the property. These coordinates will appear on the public map.</p>
-            <label>Longitude <input name="longitude" type="number" min={-180} max={180} step="any" defaultValue={edit.draft.longitude ?? ''} /></label>
-            <label>Latitude <input name="latitude" type="number" min={-90} max={90} step="any" defaultValue={edit.draft.latitude ?? ''} /></label>
-          </fieldset>
+            <TextInput label="Longitude" name="longitude" type="number" min={-180} max={180} step="any" defaultValue={edit.draft.longitude ?? ''} />
+            <TextInput label="Latitude" name="latitude" type="number" min={-90} max={90} step="any" defaultValue={edit.draft.latitude ?? ''} />
+          </Fieldset>
           <div className="owner-actions">
-            <button type="submit" disabled={save.isPending}>Save draft</button>
-            <button type="button" disabled={save.isPending} onClick={() => { save.reset(); setEdit(null) }}>Cancel</button>
+            <Button type="submit" disabled={save.isPending}>Save draft</Button>
+            <Button type="button" disabled={save.isPending} onClick={() => { save.reset(); setEdit(null) }}>Cancel</Button>
           </div>
         </form>
       ) : (
-        <button type="button" disabled={save.isPending} onClick={() => {
+        <Button type="button" disabled={save.isPending} onClick={() => {
           save.reset()
           setEdit({ draft: { title: '', description: '', maxGuests: null, longitude: null, latitude: null, nightlyRatePln: null } })
-        }}>New draft</button>
+        }}>New draft</Button>
       )}
-      {save.isError && <p role="alert">{save.error.message}</p>}
+      {save.isError && <Alert color="red">{save.error.message}</Alert>}
       {listings.isPending && <p role="status">Loading your listings…</p>}
-      {listings.isError && <p role="alert">Could not load your listings.</p>}
+      {listings.isError && <Alert color="red">Could not load your listings.</Alert>}
       {listings.data?.length === 0 && <p>You have no listings yet.</p>}
       {listings.data && listings.data.length > 0 && (
         <ul className="owner-list">
@@ -140,19 +141,19 @@ function OwnedListings({ session }: { session: Session }) {
               <p>{listing.status === 'DRAFT' ? 'Draft' : 'Published'}</p>
               <div className="owner-actions">
                 {listing.status === 'DRAFT'
-                  ? <button type="button" disabled={save.isPending || edit !== null} onClick={() => {
+                  ? <Button type="button" disabled={save.isPending || edit !== null} onClick={() => {
                     save.reset()
                     setEdit({ id: listing.id, draft: listing })
-                  }}>Edit draft</button>
+                  }}>Edit draft</Button>
                   : <Link to="/listings/$id" params={{ id: listing.id }}>View listing</Link>}
-                <button type="button" disabled={save.isPending || edit !== null}
+                <Button type="button" disabled={save.isPending || edit !== null}
                   onClick={() => save.mutate({ id: listing.id, published: listing.status === 'DRAFT' })}>
                   {listing.status === 'DRAFT' ? 'Publish' : 'Unpublish'}
-                </button>
-                <button type="button" aria-expanded={calendarId === listing.id}
+                </Button>
+                <Button type="button" aria-expanded={calendarId === listing.id}
                   onClick={() => setCalendarId(calendarId === listing.id ? null : listing.id)}>
                   {calendarId === listing.id ? 'Hide calendar' : 'Manage calendar'}
-                </button>
+                </Button>
               </div>
               {calendarId === listing.id && <OwnerCalendar session={session} listingId={listing.id} />}
             </li>
@@ -187,6 +188,9 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
   const change = useMutation({
     mutationFn: async (command: BlockDates | { remove: string }) => {
       const removing = 'remove' in command
+      if (!removing && (!command.checkIn || !command.checkOut || command.checkIn >= command.checkOut)) {
+        throw new Error('Choose both dates, with checkout after check-in.')
+      }
       const response = await fetch(removing ? `${url}/${command.remove}` : url, {
         method: removing ? 'DELETE' : 'POST',
         headers: { 'Content-Type': 'application/json', [session.csrfHeader]: session.csrfToken },
@@ -209,36 +213,36 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    change.mutate({ checkIn: String(fields.get('checkIn')), checkOut: String(fields.get('checkOut')) })
+    change.mutate({ checkIn: String(fields.get('checkIn') ?? ''), checkOut: String(fields.get('checkOut') ?? '') })
   }
 
   return (
     <section aria-label="Listing calendar">
       <h3>Manual blocks</h3>
       <form onSubmit={submit}>
-        <label>Check-in <input name="checkIn" type="date" max="9999-12-31" required /></label>
-        <label>Checkout <input name="checkOut" type="date" max="9999-12-31" required /></label>
-        <button type="submit" disabled={change.isPending}>Block dates</button>
+        <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" maxDate="9999-12-31" withAsterisk />
+        <DatePickerInput label="Checkout" placeholder="Select date" name="checkOut" maxDate="9999-12-31" withAsterisk />
+        <Button type="submit" disabled={change.isPending}>Block dates</Button>
       </form>
-      {change.isError && <p role="alert">{change.error.message}</p>}
+      {change.isError && <Alert color="red">{change.error.message}</Alert>}
       {blocks.isPending && <p role="status">Loading blocked dates…</p>}
-      {blocks.isError && <p role="alert">{blocks.error.message}</p>}
+      {blocks.isError && <Alert color="red">{blocks.error.message}</Alert>}
       {blocks.data?.length === 0 && <p>No manual blocks.</p>}
       {blocks.data && blocks.data.length > 0 && (
         <ul>
           {blocks.data.map(block => (
             <li key={block.id}>
               {block.checkIn} to {block.checkOut}{' '}
-              <button type="button" disabled={change.isPending}
+              <Button type="button" disabled={change.isPending}
                 aria-label={`Remove block from ${block.checkIn} to ${block.checkOut}`}
-                onClick={() => change.mutate({ remove: block.id })}>Remove</button>
+                onClick={() => change.mutate({ remove: block.id })}>Remove</Button>
             </li>
           ))}
         </ul>
       )}
       <h3>Confirmed bookings</h3>
       {stays.isPending && <p role="status">Loading confirmed bookings…</p>}
-      {stays.isError && <p role="alert">{stays.error.message}</p>}
+      {stays.isError && <Alert color="red">{stays.error.message}</Alert>}
       {stays.data?.length === 0 && <p>No confirmed bookings.</p>}
       {!!stays.data?.length && (
         <ul>

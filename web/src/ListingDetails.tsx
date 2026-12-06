@@ -1,3 +1,4 @@
+import { Alert } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { StayEstimate, type StayEstimateProps } from './StayEstimate'
@@ -25,7 +26,7 @@ export function ListingDetails({ id, checkIn, checkOut }: StayEstimateProps) {
     <main>
       <Link to="/">Browse rentals</Link>
       {listing.isPending && <p role="status">Loading rental…</p>}
-      {listing.isError && <p role="alert">Rental details could not be loaded.</p>}
+      {listing.isError && <Alert color="red">Rental details could not be loaded.</Alert>}
       {listing.isSuccess && (listing.data ? (
         <article>
           <h1>{listing.data.title}</h1>

@@ -1,3 +1,5 @@
+import { Alert, Button } from '@mantine/core'
+import { DatePickerInput } from '@mantine/dates'
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
@@ -19,6 +21,8 @@ export function Discovery() {
   const map = useRef<Map | null>(null)
   const [viewport, setViewport] = useState(initialViewport)
   const [dates, setDates] = useState<StayDates | null>(null)
+  const [checkIn, setCheckIn] = useState<string | null>(null)
+  const [checkOut, setCheckOut] = useState<string | null>(null)
   const [dateError, setDateError] = useState(false)
   const [mapUnavailable, setMapUnavailable] = useState(false)
   const search = useQuery({
@@ -98,10 +102,7 @@ export function Discovery() {
 
   function applyDates(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    const fields = new FormData(event.currentTarget)
-    const checkIn = String(fields.get('checkIn'))
-    const checkOut = String(fields.get('checkOut'))
-    if (checkIn >= checkOut) {
+    if (!checkIn || !checkOut || checkIn >= checkOut) {
       setDateError(true)
       return
     }
@@ -113,22 +114,31 @@ export function Discovery() {
     }
   }
 
+  function clearDates() {
+    setCheckIn(null)
+    setCheckOut(null)
+    setDates(null)
+    setDateError(false)
+  }
+
   return (
     <section className="discovery" aria-label="Find a rental">
       <form className="discovery-dates" aria-label="Stay dates" onSubmit={applyDates}
-        onReset={() => { setDates(null); setDateError(false) }}>
-        <label>Check-in <input name="checkIn" type="date" max="9999-12-31" required /></label>
-        <label>Checkout <input name="checkOut" type="date" max="9999-12-31" required /></label>
-        <button type="submit">Search dates</button>
-        <button type="reset">Clear dates</button>
-        {dateError && <p role="alert">Choose a checkout date after check-in.</p>}
+        onReset={clearDates}>
+        <DatePickerInput label="Check-in" placeholder="Select date" maxDate="9999-12-31" withAsterisk
+          value={checkIn} onChange={setCheckIn} />
+        <DatePickerInput label="Checkout" placeholder="Select date" maxDate="9999-12-31" withAsterisk
+          value={checkOut} onChange={setCheckOut} />
+        <Button type="submit">Search dates</Button>
+        <Button type="reset">Clear dates</Button>
+        {dateError && <Alert color="red" className="discovery-date-error">Choose both dates, with checkout after check-in.</Alert>}
       </form>
       <div className="discovery-map" ref={container} aria-label="Rental map" hidden={mapUnavailable} />
       <div aria-live="polite">
         <h2>Rentals in this area</h2>
         {mapUnavailable && <p>The map is unavailable. Showing rentals in the initial area.</p>}
         {search.isPending && <p>Finding rentals…</p>}
-        {search.isError && <p role="alert">Rentals could not be loaded.</p>}
+        {search.isError && <Alert color="red">Rentals could not be loaded.</Alert>}
         {search.isSuccess && listings.length === 0 && <p>{dates ? 'No rentals available for these dates in this area.' : 'No rentals in this area.'}</p>}
         {search.data?.truncated && <p>Showing 100 rentals. Zoom in to narrow the search.</p>}
         {listings.length > 0 && <ul>{listings.map(listing => (

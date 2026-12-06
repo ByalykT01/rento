@@ -1,3 +1,5 @@
+import { Alert, Button } from '@mantine/core'
+import { DatePickerInput } from '@mantine/dates'
 import { useEffect, useState, type SubmitEvent } from 'react'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -34,6 +36,12 @@ const pricingErrors: Partial<Record<number, string>> = {
 const pln = new Intl.NumberFormat('en', { style: 'currency', currency: 'PLN' })
 const priceChangedType = 'https://github.com/ByalykT01/rento#price-changed'
 
+function pickerDate(value?: string) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01') return undefined
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined
+}
+
 function formatGrosz(grosz: number) {
   const fraction = grosz % 100
   return pln.formatToParts((grosz - fraction) / 100)
@@ -60,9 +68,9 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
   function applyDates(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    const nextCheckIn = String(fields.get('checkIn'))
-    const nextCheckOut = String(fields.get('checkOut'))
-    if (nextCheckIn >= nextCheckOut) {
+    const nextCheckIn = String(fields.get('checkIn') ?? '')
+    const nextCheckOut = String(fields.get('checkOut') ?? '')
+    if (!nextCheckIn || !nextCheckOut || nextCheckIn >= nextCheckOut) {
       setFormState('invalid')
       return
     }
@@ -78,15 +86,17 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
   return (
     <section aria-labelledby="estimate-heading">
       <h2 id="estimate-heading">Stay estimate</h2>
-      <form className="discovery-dates" onChange={() => setFormState('editing')} onSubmit={applyDates}>
-        <label>Check-in <input name="checkIn" type="date" max="9999-12-31" required defaultValue={checkIn} /></label>
-        <label>Checkout <input name="checkOut" type="date" max="9999-12-31" required defaultValue={checkOut} /></label>
-        <button type="submit">Estimate stay</button>
+      <form className="discovery-dates" onSubmit={applyDates}>
+        <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" maxDate="9999-12-31" withAsterisk
+          defaultValue={pickerDate(checkIn)} onChange={() => setFormState('editing')} />
+        <DatePickerInput label="Checkout" placeholder="Select date" name="checkOut" maxDate="9999-12-31" withAsterisk
+          defaultValue={pickerDate(checkOut)} onChange={() => setFormState('editing')} />
+        <Button type="submit">Estimate stay</Button>
       </form>
-      {formState === 'invalid' && <p role="alert">Choose a checkout date after check-in.</p>}
+      {formState === 'invalid' && <Alert color="red">Choose both dates, with checkout after check-in.</Alert>}
       <div aria-live="polite">
         {formState === 'applied' && estimate.isFetching && <p>Checking price and availability…</p>}
-        {formState === 'applied' && estimate.isError && <p>Could not load the stay estimate.</p>}
+        {formState === 'applied' && estimate.isError && <Alert color="red">Could not load the stay estimate.</Alert>}
         {formState === 'applied' && estimate.isSuccess && !estimate.isFetching && (
           typeof estimate.data === 'string'
             ? <p>{estimate.data}</p>
@@ -172,20 +182,20 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
   return (
     <>
       {canRequest && (
-        <button type="button" disabled={quote.isPending || hold.isPending || checkingEstimate} onClick={() => { hold.reset(); quote.mutate() }}>
+        <Button type="button" disabled={quote.isPending || hold.isPending || checkingEstimate} onClick={() => { hold.reset(); quote.mutate() }}>
           {currentQuote ? 'Get a new quote' : 'Get a price quote'}
-        </button>
+        </Button>
       )}
       <div aria-live="polite">
         {hold.data && <p>{expiredHoldId === hold.data.quoteId ? 'Your hold has expired.' :
           `Your dates are held for ${formatGrosz(hold.data.totalGrosz)} until ${new Date(hold.data.expiresAt).toLocaleTimeString()}.`}</p>}
-        {hold.isError && <p>{hold.error.message}</p>}
+        {hold.isError && <Alert color="red">{hold.error.message}</Alert>}
         {currentQuote && !hold.data && currentQuote.id !== expiredQuoteId && renter.data && typeof renter.data === 'object' && (
-          <button type="button" disabled={hold.isPending} onClick={() => hold.mutate(currentQuote)}>Hold dates for 10 minutes</button>
+          <Button type="button" disabled={hold.isPending} onClick={() => hold.mutate(currentQuote)}>Hold dates for 10 minutes</Button>
         )}
         {currentQuote && renter.data === 'signed-out' && <p><a href="/login">Sign in as a renter to hold dates</a></p>}
         {quote.isPending && <p>Requesting a price quote…</p>}
-        {quote.isError && <p>{quote.error.message}</p>}
+        {quote.isError && <Alert color="red">{quote.error.message}</Alert>}
         {currentQuote && !hold.data && (currentQuote.id === expiredQuoteId ? <p>This quote has expired.</p> : (
           <p>
             <strong>Quoted total {formatGrosz(currentQuote.price.totalGrosz)}</strong>

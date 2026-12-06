@@ -10,23 +10,6 @@
   max-width: 34rem;
 }
 
-.owner label {
-  display: grid;
-  gap: 0.25rem;
-  margin-bottom: 0.5rem;
-}
-
-.owner input,
-.owner textarea,
-.owner button {
-  font: inherit;
-  padding: 0.45rem 0.65rem;
-}
-
-.owner textarea {
-  min-height: 5rem;
-}
-
 .owner-actions {
   display: flex;
   flex-wrap: wrap;
