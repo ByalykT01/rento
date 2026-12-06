@@ -3,6 +3,8 @@ package pl.rento.discovery;
 import java.util.UUID;
 
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,7 +20,7 @@ class ListingDetailsController {
     }
 
     @GetMapping("/api/listings/{id}")
-    ResponseEntity<Details> get(@PathVariable UUID id) {
+    ResponseEntity<?> get(@PathVariable UUID id) {
         var details = jdbc.sql("""
                 SELECT id, title, description, max_guests
                 FROM listings WHERE id = :id AND status = 'PUBLISHED'
@@ -26,9 +28,14 @@ class ListingDetailsController {
                 .param("id", id)
                 .query(Details.class)
                 .optional();
-        return ResponseEntity.status(details.isPresent() ? 200 : 404)
+        if (details.isEmpty()) {
+            return ResponseEntity.of(ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Listing unavailable"))
+                    .cacheControl(CacheControl.noStore())
+                    .build();
+        }
+        return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(details.orElse(null));
+                .body(details.get());
     }
 
     record Details(UUID id, String title, String description, Integer maxGuests) {}

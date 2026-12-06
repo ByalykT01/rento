@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -39,6 +40,8 @@ class OwnerSecurityTest {
 
         mvc.perform(get("/api/owner/session"))
                 .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(401))
                 .andExpect(result -> assertNull(result.getRequest().getSession(false)));
     }
 
@@ -52,7 +55,15 @@ class OwnerSecurityTest {
         mvc.perform(get("/api/renter/session").session(renter))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("renter-test"));
-        mvc.perform(get("/api/owner/session").session(renter)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/owner/session").session(renter))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(403));
+
+        mvc.perform(post("/api/renter/holds").session(renter))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(403));
 
         var owner = signIn("owner-test", "/owner");
         mvc.perform(get("/api/owner/session").session(owner)).andExpect(status().isOk());

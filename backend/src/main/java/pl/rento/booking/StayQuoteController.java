@@ -4,7 +4,9 @@ import java.net.URI;
 import java.util.UUID;
 
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,10 +34,15 @@ class StayQuoteController {
     }
 
     @GetMapping("/api/stay-quotes/{id}")
-    ResponseEntity<Quote> get(@PathVariable UUID id) {
+    ResponseEntity<?> get(@PathVariable UUID id) {
         var quote = quotes.findActive(id);
-        return ResponseEntity.status(quote.isPresent() ? 200 : 404)
+        if (quote.isEmpty()) {
+            return ResponseEntity.of(ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Quote unavailable"))
+                    .cacheControl(CacheControl.noStore())
+                    .build();
+        }
+        return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(quote.orElse(null));
+                .body(quote.get());
     }
 }

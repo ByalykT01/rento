@@ -1,9 +1,12 @@
 package pl.rento.owner;
 
+import java.io.IOException;
 import java.util.ArrayList;
 
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -12,30 +15,49 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.access.AccessDeniedHandlerImpl;
+import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 @Configuration(proxyBeanMethods = false)
 class OwnerSecurity {
     @Bean
-    SecurityFilterChain security(HttpSecurity http, Environment environment) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, Environment environment,
+                                 @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) throws Exception {
         boolean localOwner = environment.matchesProfiles("local-owner");
         boolean localRenter = environment.matchesProfiles("local-renter");
         http.authorizeHttpRequests(requests -> requests
                 .requestMatchers("/api/owner/**").hasRole("OWNER")
                 .requestMatchers("/api/renter/**").hasRole("RENTER")
                 .anyRequest().permitAll());
+        var paths = PathPatternRequestMatcher.withDefaults();
+        var api = paths.matcher("/api/**");
+        AccessDeniedHandler browserDenied = new AccessDeniedHandlerImpl();
+        AccessDeniedHandler denied = (request, response, cause) -> {
+            if (api.matches(request)) {
+                writeProblem(resolver, request, response, HttpStatus.FORBIDDEN);
+            } else {
+                browserDenied.handle(request, response, cause);
+            }
+        };
         http.exceptionHandling(exceptions -> exceptions
+                .accessDeniedHandler(denied)
                 .defaultAuthenticationEntryPointFor(
-                        new HttpStatusEntryPoint(localOwner ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
-                        PathPatternRequestMatcher.withDefaults().matcher("/api/owner/**"))
+                        (request, response, cause) -> writeProblem(resolver, request, response,
+                                localOwner ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
+                        paths.matcher("/api/owner/**"))
                 .defaultAuthenticationEntryPointFor(
-                        new HttpStatusEntryPoint(localRenter ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
-                        PathPatternRequestMatcher.withDefaults().matcher("/api/renter/**")));
+                        (request, response, cause) -> writeProblem(resolver, request, response,
+                                localRenter ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
+                        paths.matcher("/api/renter/**")));
         http.requestCache(cache -> cache.disable());
         // Quote requests are anonymous and consume JSON. They use no authority from the owner's session.
         http.csrf(csrf -> csrf.ignoringRequestMatchers(
@@ -50,6 +72,13 @@ class OwnerSecurity {
             http.logout(logout -> logout.logoutSuccessUrl(localRenter ? "/" : "/owner"));
         }
         return http.build();
+    }
+
+    private static void writeProblem(HandlerExceptionResolver resolver, HttpServletRequest request,
+                                     HttpServletResponse response, HttpStatus status) throws IOException {
+        if (resolver.resolveException(request, response, null, new ResponseStatusException(status)) == null) {
+            response.sendError(status.value());
+        }
     }
 
     @Bean

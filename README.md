@@ -49,6 +49,14 @@ Set `RENTO_TEST_DB_URL` to a disposable PostGIS database to include the checkout
 
 Use Flyway for schema changes, Spring Data JPA for entity persistence, and Spring Security for authentication and authorization. Keep PostgreSQL-specific queries in SQL.
 
+## API errors
+
+The API uses RFC 9457 problem details with `application/problem+json`. Use the HTTP status and problem `type` to decide how to respond.
+
+### Price changed
+
+If a nightly rate changes before the renter accepts a quote, the hold request returns `412` with type `https://github.com/ByalykT01/rento#price-changed`. Request a fresh quote and let the renter review the new price.
+
 ## License
 
 Source code is available under the [MIT License](LICENSE).

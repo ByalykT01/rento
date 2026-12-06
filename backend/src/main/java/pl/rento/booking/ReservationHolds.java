@@ -1,5 +1,6 @@
 package pl.rento.booking;
 
+import java.net.URI;
 import java.security.Principal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -9,8 +10,10 @@ import java.util.UUID;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -65,7 +68,11 @@ class ReservationHolds {
         var dates = new StayDates(quote.checkIn(), quote.checkOut());
         var price = pricing.forAvailableStay(quote.listingId(), dates);
         if (!price.equals(quote.price())) {
-            throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED, "Price changed");
+            var problem = ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_FAILED,
+                    "The nightly rate changed. Request a new quote.");
+            problem.setType(URI.create("https://github.com/ByalykT01/rento#price-changed"));
+            problem.setTitle("Price changed");
+            throw new ErrorResponseException(HttpStatus.PRECONDITION_FAILED, problem, null);
         }
         jdbc.sql(ListingAvailability.RELEASE_EXPIRED).param(quote.listingId()).update();
         int saved = jdbc.sql("""

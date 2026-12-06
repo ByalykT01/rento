@@ -32,6 +32,7 @@ const pricingErrors: Partial<Record<number, string>> = {
 }
 
 const pln = new Intl.NumberFormat('en', { style: 'currency', currency: 'PLN' })
+const priceChangedType = 'https://github.com/ByalykT01/rento#price-changed'
 
 function formatGrosz(grosz: number) {
   const fraction = grosz % 100
@@ -131,8 +132,11 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
         headers: { [renter.data.csrfHeader]: renter.data.csrfToken },
       })
       if (response.status === 412) {
-        quote.mutate()
-        throw new Error('The rate changed. Review the new price before holding these dates.')
+        const problem = await response.json().catch(() => null) as { type?: string } | null
+        if (problem?.type === priceChangedType) {
+          quote.mutate()
+          throw new Error('The rate changed. Review the new price before holding these dates.')
+        }
       }
       if (response.status === 410) throw new Error('This quote is no longer available. Request a new quote.')
       if (response.status === 403 || response.status === 401) throw new Error('Sign in again to hold these dates.')
