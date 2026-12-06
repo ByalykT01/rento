@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,7 +24,7 @@ import pl.rento.inventory.StayDates;
 
 @RestController
 @Profile("local-owner")
-@RequestMapping("/api/owner/listings/{id}/blocks")
+@RequestMapping("/api/owner/listings/{id}")
 class OwnerCalendarController {
     private final OwnerListingRepository listings;
     private final JdbcTemplate jdbc;
@@ -33,7 +34,19 @@ class OwnerCalendarController {
         this.jdbc = jdbc;
     }
 
-    @GetMapping
+    @GetMapping("/bookings")
+    List<ConfirmedStay> confirmedStays(Principal owner, @PathVariable UUID id) {
+        requireOwnership(owner, id);
+        return jdbc.query("""
+                SELECT check_in, check_out, currency,
+                       nightly_rate_grosz::bigint * (check_out - check_in) AS total_grosz
+                FROM reservation_holds
+                WHERE unit_id = ? AND booking_status = 'CONFIRMED'
+                ORDER BY check_in
+                """, new DataClassRowMapper<>(ConfirmedStay.class), id);
+    }
+
+    @GetMapping("/blocks")
     List<Block> list(Principal owner, @PathVariable UUID id) {
         requireOwnership(owner, id);
         return jdbc.query("""
@@ -45,7 +58,7 @@ class OwnerCalendarController {
                         row.getObject("check_in", LocalDate.class), row.getObject("check_out", LocalDate.class)), id);
     }
 
-    @PostMapping
+    @PostMapping("/blocks")
     @ResponseStatus(HttpStatus.CREATED)
     Block add(Principal owner, @PathVariable UUID id, @RequestBody StayDates dates) {
         requireOwnership(owner, id);
@@ -65,7 +78,7 @@ class OwnerCalendarController {
         return block;
     }
 
-    @DeleteMapping("/{blockId}")
+    @DeleteMapping("/blocks/{blockId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void remove(Principal owner, @PathVariable UUID id, @PathVariable UUID blockId) {
         requireOwnership(owner, id);
@@ -81,4 +94,5 @@ class OwnerCalendarController {
     }
 
     record Block(UUID id, LocalDate checkIn, LocalDate checkOut) {}
+    record ConfirmedStay(LocalDate checkIn, LocalDate checkOut, String currency, long totalGrosz) {}
 }

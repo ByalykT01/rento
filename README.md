@@ -33,7 +33,7 @@ Spring Boot reads the project-root `.env` at startup. The template enables both 
 
 Anyone can browse listings and request a quote.
 
-- **Owner dashboard** lets owners create listings, set nightly rates, publish listings, and block dates.
+- **Owner dashboard** lets owners publish listings, set nightly rates, block dates, and see confirmed bookings under **Manage calendar**.
 - **Renter sign-in** lets renters hold quoted dates for 10 minutes and pay with demo funds from the home page. Confirmed stays appear under **Your bookings**.
 
 Use separate browser sessions to try both roles together. Use fictional data for the demo. [Demo privacy notice](web/public/privacy.html)

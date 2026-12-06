@@ -15,6 +15,7 @@ type Draft = {
 type Listing = Draft & { id: string; status: 'DRAFT' | 'PUBLISHED' }
 type BlockDates = { checkIn: string; checkOut: string }
 type Block = BlockDates & { id: string }
+type ConfirmedStay = BlockDates & { currency: string; totalGrosz: number }
 type Edit = { id?: string; draft: Draft }
 type Command = { edit: Edit } | { id: string; published: boolean }
 
@@ -164,7 +165,16 @@ function OwnedListings({ session }: { session: Session }) {
 
 function OwnerCalendar({ session, listingId }: { session: Session; listingId: string }) {
   const client = useQueryClient()
-  const url = `/api/owner/listings/${listingId}/blocks`
+  const listingUrl = `/api/owner/listings/${listingId}`
+  const url = `${listingUrl}/blocks`
+  const stays = useQuery({
+    queryKey: ['owner-bookings', session.username, listingId],
+    queryFn: async ({ signal }): Promise<ConfirmedStay[]> => {
+      const response = await fetch(`${listingUrl}/bookings`, { signal })
+      if (!response.ok) throw new Error('Could not load confirmed bookings.')
+      return response.json()
+    },
+  })
   const queryKey = ['owner-blocks', session.username, listingId]
   const blocks = useQuery({
     queryKey,
@@ -182,7 +192,7 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
         headers: { 'Content-Type': 'application/json', [session.csrfHeader]: session.csrfToken },
         body: removing ? undefined : JSON.stringify(command),
       })
-      if (response.status === 409) throw new Error('These dates overlap an existing block.')
+      if (response.status === 409) throw new Error('These dates are already unavailable.')
       if (response.status === 400) throw new Error('Choose a checkout date after check-in.')
       if (response.status === 401 || response.status === 403) throw new Error('Sign in again to make changes.')
       if (!response.ok) throw new Error('Could not update blocked dates.')
@@ -204,7 +214,7 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
 
   return (
     <section aria-label="Listing calendar">
-      <h3>Blocked dates</h3>
+      <h3>Manual blocks</h3>
       <form onSubmit={submit}>
         <label>Check-in <input name="checkIn" type="date" max="9999-12-31" required /></label>
         <label>Checkout <input name="checkOut" type="date" max="9999-12-31" required /></label>
@@ -213,7 +223,7 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
       {change.isError && <p role="alert">{change.error.message}</p>}
       {blocks.isPending && <p role="status">Loading blocked dates…</p>}
       {blocks.isError && <p role="alert">{blocks.error.message}</p>}
-      {blocks.data?.length === 0 && <p>No dates blocked.</p>}
+      {blocks.data?.length === 0 && <p>No manual blocks.</p>}
       {blocks.data && blocks.data.length > 0 && (
         <ul>
           {blocks.data.map(block => (
@@ -222,6 +232,20 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
               <button type="button" disabled={change.isPending}
                 aria-label={`Remove block from ${block.checkIn} to ${block.checkOut}`}
                 onClick={() => change.mutate({ remove: block.id })}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h3>Confirmed bookings</h3>
+      {stays.isPending && <p role="status">Loading confirmed bookings…</p>}
+      {stays.isError && <p role="alert">{stays.error.message}</p>}
+      {stays.data?.length === 0 && <p>No confirmed bookings.</p>}
+      {!!stays.data?.length && (
+        <ul>
+          {stays.data.map(stay => (
+            <li key={stay.checkIn}>
+              {stay.checkIn} to {stay.checkOut}
+              {' · '}{new Intl.NumberFormat('en', { style: 'currency', currency: stay.currency }).format(stay.totalGrosz / 100)}
             </li>
           ))}
         </ul>

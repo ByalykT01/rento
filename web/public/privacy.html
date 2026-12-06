@@ -18,7 +18,7 @@
       <h2>Reservation holds</h2>
       <p>When you hold dates, the local database stores your fictional renter username, the unit, stay dates, quote ID, price and expiry. The dates are held for ten minutes. Signing out leaves the deadline in place. For unpaid holds, a background task removes the record after both the hold and quote expire.</p>
       <h2>Demo bookings</h2>
-      <p>Paying with demo funds keeps the renter username, rental, dates, agreed price and booking status in the local database until the demo database is reset. Your signed-in renter account can view these bookings. The simulator collects no payment details.</p>
+      <p>Paying with demo funds keeps the renter username, rental, dates, agreed price and booking status in the local database until the demo database is reset. Your signed-in renter account can view these bookings. The listing owner can see confirmed stay dates and totals. The simulator collects no payment details.</p>
       <h2>Optional checkout tracing</h2>
       <p>Tracing is disabled by default. If enabled, Rento sends the demo payment acceptance and booking confirmation timestamps, event names, and generated trace identifiers to the configured OpenTelemetry receiver. The trace excludes account and booking identifiers, stay details, and request data. The recommended local receiver discards its in-memory traces when stopped.</p>
       <h2>Listings and calendar blocks</h2>
