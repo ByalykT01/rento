@@ -16,11 +16,13 @@ import pl.rento.inventory.ListingAvailability;
 import pl.rento.inventory.StayDates;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=${RENTO_TEST_DB_URL}",
         "RENTO_RENTER_USERNAME=test-renter",
-        "RENTO_RENTER_PASSWORD=demo-renter"
+        "RENTO_RENTER_PASSWORD=demo-renter",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="
 })
 @ActiveProfiles("local-renter")
 @EnabledIfEnvironmentVariable(named = "RENTO_TEST_DB_URL", matches = ".+")
@@ -46,7 +48,10 @@ class DemoCheckoutTest {
         var payment = new DemoCheckout.Payment(DemoCheckout.Outcome.APPROVE);
         assertEquals("CAPTURE_PENDING", checkout.pay(renter, id, payment).status());
 
-        jdbc.sql("UPDATE reservation_holds SET expires_at = now() WHERE quote_id = ?").param(id).update();
+        jdbc.sql("""
+                UPDATE reservation_holds SET expires_at = now(), payment_accepted_at = now()
+                WHERE quote_id = ?
+                """).param(id).update();
         jdbc.sql("DELETE FROM stay_quotes WHERE id = ?").param(id).update();
         assertEquals(0, jdbc.sql(ListingAvailability.RELEASE_EXPIRED).param(unit).update());
         quotes.removeExpired();
@@ -57,6 +62,8 @@ class DemoCheckoutTest {
         assertEquals("CONFIRMED", booking.status());
         assertEquals(50000, booking.totalGrosz());
         assertEquals(booking, checkout.pay(renter, id, payment));
+        assertTrue(jdbc.sql("SELECT payment_accepted_at IS NULL FROM reservation_holds WHERE quote_id = ?")
+                .param(id).query(Boolean.class).single());
         assertEquals(1, jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?").param(id).query(Integer.class).single());
     }
 }

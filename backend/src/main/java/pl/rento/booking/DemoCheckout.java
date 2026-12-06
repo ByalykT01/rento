@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,9 +24,13 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/renter/bookings")
 class DemoCheckout {
     private final JdbcClient jdbc;
+    private final DemoCheckoutTelemetry telemetry;
+    private final ApplicationEventPublisher events;
 
-    DemoCheckout(JdbcClient jdbc) {
+    DemoCheckout(JdbcClient jdbc, DemoCheckoutTelemetry telemetry, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
+        this.telemetry = telemetry;
+        this.events = events;
     }
 
     private static final String SELECT_BOOKING = """
@@ -59,17 +64,29 @@ class DemoCheckout {
         if (payment.outcome() == Outcome.DECLINE) {
             throw new ResponseStatusException(HttpStatus.PAYMENT_REQUIRED, "Demo payment declined");
         }
-        jdbc.sql("UPDATE reservation_holds SET booking_status = 'CAPTURE_PENDING' WHERE quote_id = ?")
-                .param(id).update();
+        jdbc.sql("""
+                UPDATE reservation_holds SET booking_status = 'CAPTURE_PENDING',
+                    payment_accepted_at = CASE WHEN ? THEN clock_timestamp() END
+                WHERE quote_id = ?
+                """).params(telemetry.enabled(), id).update();
         return jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ?").params(username, id).query(Booking.class).single();
     }
 
     // Local simulator: each authorized payment captures successfully, including after an app restart.
     @Scheduled(fixedDelay = 1000)
-    void captureAuthorizedPayments() {
+    @Transactional
+    public void captureAuthorizedPayments() {
         jdbc.sql("""
-                UPDATE reservation_holds SET booking_status = 'CONFIRMED' WHERE booking_status = 'CAPTURE_PENDING'
-                """).update();
+                WITH pending AS (
+                    SELECT quote_id, payment_accepted_at
+                    FROM reservation_holds WHERE booking_status = 'CAPTURE_PENDING' FOR UPDATE
+                )
+                UPDATE reservation_holds h SET booking_status = 'CONFIRMED', payment_accepted_at = NULL
+                FROM pending WHERE h.quote_id = pending.quote_id
+                RETURNING pending.payment_accepted_at AS accepted_at, clock_timestamp() AS confirmed_at
+                """).query(DemoCheckoutTelemetry.Confirmation.class).list().stream()
+                .filter(timing -> timing.acceptedAt() != null)
+                .forEach(events::publishEvent);
     }
 
     enum Outcome { APPROVE, DECLINE }

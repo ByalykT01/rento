@@ -57,6 +57,19 @@ The API uses RFC 9457 problem details with `application/problem+json`. Use the H
 
 If a nightly rate changes before the renter accepts a quote, the hold request returns `412` with type `https://github.com/ByalykT01/rento#price-changed`. Request a fresh quote and let the renter review the new price.
 
+## Checkout tracing
+
+Tracing is off by default. To inspect demo checkout timing, start Jaeger locally.
+
+```sh
+docker run --rm -p 127.0.0.1:4318:4318 -p 127.0.0.1:16686:16686 \
+  cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+```
+
+Set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces` in `.env`, restart the API, and complete a demo payment. In Jaeger at `http://127.0.0.1:16686`, find `booking.confirmation` under service `rento`. The span duration includes the time spent waiting for the capture worker.
+
+The demo exports timing and lifecycle events. It excludes booking and account identifiers, request data, and payment details. Stop the local Jaeger container after inspection to discard its in-memory traces. For a remote receiver, use HTTPS, restrict access, and set a short retention period. Trace delivery is best effort.
+
 ## License
 
 Source code is available under the [MIT License](LICENSE).
