@@ -1,18 +1,52 @@
 services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/rento
+      DB_USER: ${DB_USER:-rento}
+      DB_PASSWORD: ${DB_PASSWORD:-rento}
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: 8080
+      SERVER_COMPRESSION_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${RENTO_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/api/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+
   db:
     image: postgis/postgis:17-3.5
     environment:
       POSTGRES_DB: rento
-      POSTGRES_USER: rento
-      POSTGRES_PASSWORD: rento
-    ports:
-      - "127.0.0.1:55432:5432"
+      POSTGRES_USER: ${DB_USER:-rento}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-rento}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "rento", "-d", "rento"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 3s
       retries: 10
+
+  jaeger:
+    profiles: [tracing]
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
+
 volumes:
   postgres_data:

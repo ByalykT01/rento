@@ -4,32 +4,19 @@ A local demo for short-term rentals, built with Spring Boot, React, and PostgreS
 
 ## Run locally
 
-Requires Java 21+, Maven, Node.js 20.19+ or 22.12+, npm, and Docker Compose.
+Requires Docker with Compose and Buildx.
 
 ```sh
 cp -n .env.example .env
-docker compose up --wait
-mvn -f backend/pom.xml spring-boot:run
+docker compose up --build --wait
+docker compose exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < dev/discovery-listings.sql
 ```
 
-If you already have a `.env`, add any missing settings from `.env.example`.
-
-In another terminal, start the frontend and open the URL printed by Vite.
-
-```sh
-npm ci --prefix web
-npm run dev --prefix web
-```
-
-Once the API is running, load fictional listings for map search.
-
-```sh
-docker compose exec -T db psql -v ON_ERROR_STOP=1 -U rento -d rento < dev/discovery-listings.sql
-```
+Open `http://127.0.0.1:8080`. If you already have a `.env`, add any missing demo settings from the template. Set `RENTO_PORT` in `.env` to change the host port. Use `docker compose down` to stop the stack. PostgreSQL data stays in the Compose volume.
 
 ## Demo accounts
 
-Spring Boot reads the project-root `.env` at startup. The template enables both demo accounts and lists their credentials. Use plain `KEY=value` lines without shell quoting or `export`. Keep usernames distinct and stable across runs to access existing demo records. Git ignores `.env`.
+Docker Compose loads the project-root `.env` into the app. The template enables both demo accounts and lists their credentials. Use plain `KEY=value` lines without shell quoting or `export`. Keep usernames distinct and stable across runs to access existing demo records. Git ignores `.env`.
 
 Anyone can browse listings and request a quote.
 
@@ -40,12 +27,26 @@ Use separate browser sessions to try both roles together. Use fictional data for
 
 ## Development
 
+For Vite hot reload, run only the database in Docker and start the API and frontend on the host. This requires Java 21+, Maven, and Node.js 22.12+ with npm.
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml up --wait db
+mvn -f backend/pom.xml spring-boot:run
+```
+
+In another terminal:
+
+```sh
+npm ci --prefix web
+npm run dev --prefix web
+```
+
 ```sh
 mvn -f backend/pom.xml test
 npm run build --prefix web
 ```
 
-Set `RENTO_TEST_DB_URL` to a disposable PostGIS database to include the checkout integration test. The API binds to loopback by default. Configure its database connection in `.env` with `DB_URL`, `DB_USER`, and `DB_PASSWORD`. Process environment variables take precedence when set.
+Set `RENTO_TEST_DB_URL` to a disposable PostGIS database to include the checkout integration test. The host-run API reads `DB_URL`, `DB_USER`, and `DB_PASSWORD` from `.env`. Compose connects to its own `db` service.
 
 Use Flyway for schema changes, Spring Data JPA for entity persistence, and Spring Security for authentication and authorization. Keep PostgreSQL-specific queries in SQL.
 
@@ -59,14 +60,7 @@ If a nightly rate changes before the renter accepts a quote, the hold request re
 
 ## Checkout tracing
 
-Tracing is off by default. To inspect demo checkout timing, start Jaeger locally.
-
-```sh
-docker run --rm -p 127.0.0.1:4318:4318 -p 127.0.0.1:16686:16686 \
-  cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
-```
-
-Set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces` in `.env`, restart the API, and complete a demo payment. In Jaeger at `http://127.0.0.1:16686`, find `booking.confirmation` under service `rento`. The span duration includes the time spent waiting for the capture worker.
+Tracing is off by default. To enable it in Compose, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://jaeger:4318/v1/traces` in `.env` and run `docker compose --profile tracing up --wait`. Complete a demo payment and open Jaeger at `http://127.0.0.1:16686`. Find `booking.confirmation` under service `rento`. The duration includes the wait for the capture worker.
 
 The demo exports timing and lifecycle events. It excludes booking and account identifiers, request data, and payment details. Stop the local Jaeger container after inspection to discard its in-memory traces. For a remote receiver, use HTTPS, restrict access, and set a short retention period. Trace delivery is best effort.
 
