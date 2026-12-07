@@ -41,14 +41,28 @@ npm ci --prefix web
 npm run dev --prefix web
 ```
 
-```sh
-mvn -f backend/pom.xml test
-npm run build --prefix web
-```
-
-Set `RENTO_TEST_DB_URL` to a disposable PostGIS database to include the checkout integration test. The host-run API reads `DB_URL`, `DB_USER`, and `DB_PASSWORD` from `.env`. Compose connects to its own `db` service.
+Build the frontend with `npm run build --prefix web`.
 
 Use Flyway for schema changes, Spring Data JPA for entity persistence, and Spring Security for authentication and authorization. Keep PostgreSQL-specific queries in SQL.
+
+## Backend tests
+
+Test classes live alongside their feature packages under `backend/src/test/java`. TestNG `@Test(groups = ...)` annotations select these suites.
+
+| Group | Command | Coverage |
+| --- | --- | --- |
+| `unit` | `mvn -f backend/pom.xml test -Dgroups=unit` | Stay date boundaries, pricing arithmetic, and owner draft validation |
+| `integration` | `mvn -f backend/pom.xml test -Dgroups=integration` | Security and sessions, discovery, estimates, publication, owner calendar, quotes, holds, and checkout |
+| `regression` | `mvn -f backend/pom.xml test -Dgroups=regression` | Unit and integration cases |
+| `smoke` | `mvn -f backend/pom.xml -Psmoke verify -Dgroups=smoke` | Deployed health, frontend delivery, publication, and a confirmed booking over HTTP |
+
+`mvn -f backend/pom.xml test` runs the unit and integration groups. Set `RENTO_TEST_DB_URL` to a disposable PostGIS database to include the `*PostgisTest` classes. Set `DB_USER` and `DB_PASSWORD` if the test database uses credentials other than `rento` and `rento`. These integration tests roll back their test data.
+
+Run the smoke group against a disposable Compose stack using `.env.example` credentials. The smoke tests create listings and a booking. Export `RENTO_PORT` if the stack uses a port other than `8080`. With both the stack running and `RENTO_TEST_DB_URL` set, the following command runs the same full suite as CI.
+
+```sh
+mvn -f backend/pom.xml -Psmoke verify
+```
 
 ## API errors
 
