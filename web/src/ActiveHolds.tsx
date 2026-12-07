@@ -2,6 +2,7 @@ import { Alert, Button } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
+import type { components } from './quote-and-hold.generated'
 import type { RenterSession } from './renterSession'
 
 type Booking = {
@@ -15,11 +16,11 @@ const bookingLabels = {
   CANCELLED: 'Cancelled',
 }
 
-function amount(stay: Pick<Hold, 'currency' | 'totalGrosz'>) {
+function amount(stay: Pick<Booking, 'currency' | 'totalGrosz'>) {
   return new Intl.NumberFormat('en', { style: 'currency', currency: stay.currency }).format(stay.totalGrosz / 100)
 }
 
-export type Hold = { quoteId: string; unitId: string; checkIn: string; checkOut: string; expiresAt: string; currency: string; totalGrosz: number }
+type Hold = components['schemas']['Hold']
 
 export function ActiveHolds({ session }: { session: RenterSession }) {
   const { username } = session

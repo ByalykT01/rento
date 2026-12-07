@@ -5,7 +5,7 @@ import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/reac
 import { useNavigate } from '@tanstack/react-router'
 
 import { useRenterSession } from './renterSession'
-import type { Hold } from './ActiveHolds'
+import type { components, operations } from './quote-and-hold.generated'
 
 export type StayEstimateProps = {
   id: string
@@ -20,11 +20,9 @@ type Estimate = {
   totalGrosz: number
 }
 
-type Quote = {
-  id: string
-  expiresAt: string
-  price: Estimate
-}
+type Quote = operations['issueQuote']['responses'][201]['content']['application/json']
+type Hold = operations['acceptQuote']['responses'][200]['content']['application/json']
+type PriceChanged = operations['acceptQuote']['responses'][412]['content']['application/problem+json']
 
 const pricingErrors: Partial<Record<number, string>> = {
   400: 'Choose a valid check-in date and a later checkout date.',
@@ -34,7 +32,7 @@ const pricingErrors: Partial<Record<number, string>> = {
 }
 
 const pln = new Intl.NumberFormat('en', { style: 'currency', currency: 'PLN' })
-const priceChangedType = 'https://github.com/ByalykT01/rento#price-changed'
+const priceChangedType: PriceChanged['type'] = 'https://github.com/ByalykT01/rento#price-changed'
 
 function pickerDate(value?: string) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01') return undefined
@@ -125,7 +123,7 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
       const response = await fetch(`/api/listings/${encodeURIComponent(id)}/stay-quotes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ checkIn, checkOut }),
+        body: JSON.stringify({ checkIn, checkOut } satisfies components['schemas']['StayDates']),
       })
       if (!response.ok) throw new Error(pricingErrors[response.status] ?? 'Could not get a price quote.')
       return response.json()
@@ -148,7 +146,10 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
           throw new Error('The rate changed. Review the new price before holding these dates.')
         }
       }
-      if (response.status === 410) throw new Error('This quote is no longer available. Request a new quote.')
+      if (response.status === 410) {
+        quote.reset()
+        throw new Error('This quote is no longer available. Request a new quote.')
+      }
       if (response.status === 403 || response.status === 401) throw new Error('Sign in again to hold these dates.')
       if (!response.ok) throw new Error(pricingErrors[response.status] ?? 'Could not hold these dates. Try again.')
       return response.json()

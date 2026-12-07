@@ -17,3 +17,5 @@
 !web/src/**
 !web/public/
 !web/public/**
+!docs/
+!docs/quote-and-hold.openapi.yaml

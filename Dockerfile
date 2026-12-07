@@ -6,7 +6,8 @@ RUN --mount=type=cache,id=rento-npm,target=/root/.npm npm ci --no-audit --no-fun
 COPY web/index.html web/tsconfig.json web/vite.config.ts web/eslint.config.js ./
 COPY web/src/ ./src/
 COPY web/public/ ./public/
-RUN npm run lint && npm run build
+COPY docs/quote-and-hold.openapi.yaml /docs/
+RUN npm run api:check && npm run lint && npm run build
 
 FROM maven:3.10.2-eclipse-temurin-25-alpine AS backend-build
 WORKDIR /build
