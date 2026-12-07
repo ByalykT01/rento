@@ -4,7 +4,16 @@ import { Link } from '@tanstack/react-router'
 
 import type { RenterSession } from './renterSession'
 
-type Booking = { id: string; title: string; checkIn: string; checkOut: string; currency: string; totalGrosz: number; status: 'CAPTURE_PENDING' | 'CONFIRMED' }
+type Booking = {
+  id: string; title: string; checkIn: string; checkOut: string; currency: string; totalGrosz: number;
+  status: 'CAPTURE_PENDING' | 'CONFIRMED' | 'CANCELLED'; cancellable: boolean;
+}
+
+const bookingLabels = {
+  CAPTURE_PENDING: 'Processing demo payment…',
+  CONFIRMED: 'Confirmed',
+  CANCELLED: 'Cancelled',
+}
 
 function amount(stay: Pick<Hold, 'currency' | 'totalGrosz'>) {
   return new Intl.NumberFormat('en', { style: 'currency', currency: stay.currency }).format(stay.totalGrosz / 100)
@@ -54,6 +63,32 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
       ])
     },
   })
+  const cancellation = useMutation({
+    mutationFn: async (id: string) => {
+      const response = await fetch(`/api/renter/bookings/${id}/cancellation`, {
+        method: 'PUT',
+        headers: { [session.csrfHeader]: session.csrfToken },
+      })
+      if (response.status === 409) throw new Error('This booking can no longer be cancelled.')
+      if (response.status === 401 || response.status === 403) throw new Error('Sign in again to cancel your booking.')
+      if (!response.ok) throw new Error('Could not cancel your booking. Check your bookings or try again.')
+    },
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['bookings', username] }),
+        client.invalidateQueries({ queryKey: ['owner-bookings'] }),
+        client.invalidateQueries({ queryKey: ['listings'] }),
+        client.invalidateQueries({ queryKey: ['listing'] }),
+      ])
+    },
+  })
+
+  function cancelBooking(booking: Booking) {
+    if (window.confirm(`Cancel your booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}?`)) {
+      cancellation.mutate(booking.id)
+    }
+  }
+
   return <>
     {holds.isError && <Alert color="red">Could not load your holds.</Alert>}
     {!!holds.data?.length && <section><h2>Your active holds</h2><ul>{holds.data.map(hold => (
@@ -68,9 +103,13 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
     ))}</ul></section>}
     {checkout.isError && <Alert color="red">{checkout.error.message}</Alert>}
     {bookings.isError && <Alert color="red">Could not load your bookings.</Alert>}
+    {cancellation.isError && <Alert color="red">{cancellation.error.message}</Alert>}
     {!!bookings.data?.length && <section aria-live="polite"><h2>Your bookings</h2><ul>{bookings.data.map(booking => (
       <li key={booking.id}>
-        {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {booking.status === 'CONFIRMED' ? 'Confirmed' : 'Processing demo payment…'}
+        {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {bookingLabels[booking.status]}
+        {booking.cancellable && <>{' '}<Button type="button" variant="subtle" color="red" disabled={cancellation.isPending}
+          aria-label={`Cancel booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}`}
+          onClick={() => cancelBooking(booking)}>Cancel booking</Button></>}
       </li>
     ))}</ul></section>}
   </>

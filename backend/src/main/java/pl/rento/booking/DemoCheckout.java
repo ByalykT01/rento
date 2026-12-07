@@ -2,6 +2,7 @@ package pl.rento.booking;
 
 import java.security.Principal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,6 +24,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("local-renter")
 @RequestMapping("/api/renter/bookings")
 class DemoCheckout {
+    private static final ZoneId BOOKING_ZONE = ZoneId.of("Europe/Warsaw");
+
     private final JdbcClient jdbc;
     private final DemoCheckoutTelemetry telemetry;
     private final ApplicationEventPublisher events;
@@ -52,9 +55,7 @@ class DemoCheckout {
     public Booking pay(Principal renter, @PathVariable UUID id, @RequestBody Payment payment) {
         if (payment.outcome() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         String username = renter.getName();
-        var booking = jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ? FOR UPDATE OF h")
-                .params(username, id).query(Booking.class).optional()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var booking = bookingForUpdate(username, id);
         if (!booking.status().equals("HELD")) return booking;
 
         // Check the deadline after acquiring the lock, including time spent waiting for another checkout.
@@ -70,6 +71,27 @@ class DemoCheckout {
                 WHERE quote_id = ?
                 """).params(telemetry.enabled(), id).update();
         return jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ?").params(username, id).query(Booking.class).single();
+    }
+
+    @PutMapping("/{id}/cancellation")
+    @Transactional
+    public Booking cancel(Principal renter, @PathVariable UUID id) {
+        String username = renter.getName();
+        var booking = bookingForUpdate(username, id);
+        if (booking.status().equals("CANCELLED")) return booking;
+        if (!booking.isCancellable()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only confirmed bookings before check-in day can be cancelled");
+        }
+
+        jdbc.sql("UPDATE reservation_holds SET booking_status = 'CANCELLED' WHERE quote_id = ?").param(id).update();
+        jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(id).update();
+        return bookingForUpdate(username, id);
+    }
+
+    private Booking bookingForUpdate(String username, UUID id) {
+        return jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ? FOR UPDATE OF h")
+                .params(username, id).query(Booking.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     // Local simulator: each authorized payment captures successfully, including after an app restart.
@@ -92,5 +114,9 @@ class DemoCheckout {
     enum Outcome { APPROVE, DECLINE }
     record Payment(Outcome outcome) {}
     record Booking(UUID id, String title, LocalDate checkIn, LocalDate checkOut, String currency,
-                   long totalGrosz, String status) {}
+                   long totalGrosz, String status) {
+        public boolean isCancellable() {
+            return status.equals("CONFIRMED") && checkIn.isAfter(LocalDate.now(BOOKING_ZONE));
+        }
+    }
 }
