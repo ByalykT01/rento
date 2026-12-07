@@ -1,14 +1,13 @@
+import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
-import type { components } from './quote-and-hold.generated'
+import type { components } from './api.generated'
 import type { RenterSession } from './renterSession'
 
-type Booking = {
-  id: string; title: string; checkIn: string; checkOut: string; currency: string; totalGrosz: number;
-  status: 'CAPTURE_PENDING' | 'CONFIRMED' | 'CANCELLED'; cancellable: boolean;
-}
+type Booking = components['schemas']['Booking']
+type DemoPayment = components['schemas']['DemoPayment']
 
 const bookingLabels = {
   CAPTURE_PENDING: 'Processing demo payment…',
@@ -28,9 +27,9 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
   const holds = useQuery({
     queryKey: ['active-holds', username],
     queryFn: async ({ signal }): Promise<Hold[]> => {
-      const response = await fetch('/api/renter/holds', { signal })
-      if (!response.ok) throw new Error('Could not load your holds.')
-      return response.json()
+      const response = await api.holds(signal)
+      if (!isSuccess(response.status)) throw new Error('Could not load your holds.')
+      return response.data
     },
     refetchInterval: query => {
       const first = query.state.data?.[0]
@@ -40,22 +39,18 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
   const bookings = useQuery({
     queryKey: ['bookings', username],
     queryFn: async ({ signal }): Promise<Booking[]> => {
-      const response = await fetch('/api/renter/bookings', { signal })
-      if (!response.ok) throw new Error('Could not load your bookings.')
-      return response.json()
+      const response = await api.bookings(signal)
+      if (!isSuccess(response.status)) throw new Error('Could not load your bookings.')
+      return response.data
     },
     refetchInterval: query => query.state.data?.some(row => row.status === 'CAPTURE_PENDING') ? 1000 : false,
   })
   const checkout = useMutation({
-    mutationFn: async ({ id, outcome }: { id: string; outcome: 'APPROVE' | 'DECLINE' }) => {
-      const response = await fetch(`/api/renter/bookings/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', [session.csrfHeader]: session.csrfToken },
-        body: JSON.stringify({ outcome }),
-      })
+    mutationFn: async ({ id, outcome }: { id: string } & DemoPayment) => {
+      const response = await api.payBooking(id, { outcome }, session)
       if (response.status === 402) throw new Error('Demo payment declined. You can retry while the hold is active.')
       if (response.status === 410 || response.status === 404) throw new Error('Your hold is no longer available.')
-      if (!response.ok) throw new Error('Could not confirm payment. Check your bookings or try again.')
+      if (!isSuccess(response.status)) throw new Error('Could not confirm payment. Check your bookings or try again.')
     },
     onSettled: async () => {
       await Promise.all([
@@ -66,13 +61,10 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
   })
   const cancellation = useMutation({
     mutationFn: async (id: string) => {
-      const response = await fetch(`/api/renter/bookings/${id}/cancellation`, {
-        method: 'PUT',
-        headers: { [session.csrfHeader]: session.csrfToken },
-      })
+      const response = await api.cancelBooking(id, session)
       if (response.status === 409) throw new Error('This booking can no longer be cancelled.')
       if (response.status === 401 || response.status === 403) throw new Error('Sign in again to cancel your booking.')
-      if (!response.ok) throw new Error('Could not cancel your booking. Check your bookings or try again.')
+      if (!isSuccess(response.status)) throw new Error('Could not cancel your booking. Check your bookings or try again.')
     },
     onSettled: async () => {
       await Promise.all([

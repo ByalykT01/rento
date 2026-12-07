@@ -1,24 +1,18 @@
+import { api, isSuccess } from './api'
 import { Alert } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { StayEstimate, type StayEstimateProps } from './StayEstimate'
 
-type Details = {
-  id: string
-  title: string
-  description: string | null
-  maxGuests: number | null
-}
-
 export function ListingDetails({ id, checkIn, checkOut }: StayEstimateProps) {
   const listing = useQuery({
     queryKey: ['listing', id],
     gcTime: 0,
-    queryFn: async ({ signal }): Promise<Details | null> => {
-      const response = await fetch(`/api/listings/${encodeURIComponent(id)}`, { signal })
+    queryFn: async ({ signal }) => {
+      const response = await api.listing(id, signal)
       if (response.status === 404 || response.status === 400) return null
-      if (!response.ok) throw new Error('Could not load listing')
-      return response.json()
+      if (!isSuccess(response.status)) throw new Error('Could not load listing')
+      return response.data
     },
   })
 

@@ -1,0 +1,56 @@
+import axios from 'axios'
+import type { components, operations } from './api.generated'
+
+type Schema = components['schemas']
+
+// Keep HTTP responses available for feature-specific error messages. Network failures still reject.
+const http = axios.create({ validateStatus: () => true })
+
+export function isSuccess(status: number) {
+  return status >= 200 && status < 300
+}
+
+function csrf(session: Schema['Session']) {
+  return { headers: { [session.csrfHeader]: session.csrfToken } }
+}
+
+const listing = (id: string) => `/api/listings/${encodeURIComponent(id)}`
+const ownerListing = (id: string) => `/api/owner/listings/${encodeURIComponent(id)}`
+const booking = (id: string) => `/api/renter/bookings/${encodeURIComponent(id)}`
+
+export const api = {
+  status: (signal: AbortSignal) => http.get<Schema['Status']>('/api/status', { signal }),
+  searchListings: (params: operations['searchListings']['parameters']['query'], signal: AbortSignal) =>
+    http.get<Schema['ListingSearchResult']>('/api/listings', { params, signal }),
+  listing: (id: string, signal: AbortSignal) =>
+    http.get<Schema['ListingDetails']>(listing(id), { signal }),
+  estimateStay: (id: string, params: Schema['StayDates'], signal: AbortSignal) =>
+    http.get<Schema['StayPrice']>(`${listing(id)}/stay-estimate`, { params, signal }),
+  issueQuote: (id: string, dates: Schema['StayDates']) =>
+    http.post<Schema['Quote']>(`${listing(id)}/stay-quotes`, dates),
+  acceptQuote: (quoteId: string, session: Schema['Session']) =>
+    http.put<Schema['Hold']>(`/api/renter/holds/${encodeURIComponent(quoteId)}`, undefined, csrf(session)),
+  renterSession: (signal: AbortSignal) => http.get<Schema['Session']>('/api/renter/session', { signal }),
+  holds: (signal: AbortSignal) => http.get<Schema['Hold'][]>('/api/renter/holds', { signal }),
+  bookings: (signal: AbortSignal) => http.get<Schema['Booking'][]>('/api/renter/bookings', { signal }),
+  payBooking: (id: string, payment: Schema['DemoPayment'], session: Schema['Session']) =>
+    http.put<Schema['Booking']>(booking(id), payment, csrf(session)),
+  cancelBooking: (id: string, session: Schema['Session']) =>
+    http.put<Schema['Booking']>(`${booking(id)}/cancellation`, undefined, csrf(session)),
+  ownerSession: (signal: AbortSignal) => http.get<Schema['Session']>('/api/owner/session', { signal }),
+  ownerListings: (signal: AbortSignal) => http.get<Schema['OwnerListing'][]>('/api/owner/listings', { signal }),
+  createListing: (draft: Schema['ListingDraft'], session: Schema['Session']) =>
+    http.post<Schema['OwnerListing']>('/api/owner/listings', draft, csrf(session)),
+  editListing: (id: string, draft: Schema['ListingDraft'], session: Schema['Session']) =>
+    http.put<Schema['OwnerListing']>(ownerListing(id), draft, csrf(session)),
+  setPublication: (id: string, publication: Schema['Publication'], session: Schema['Session']) =>
+    http.put<Schema['OwnerListing']>(`${ownerListing(id)}/publication`, publication, csrf(session)),
+  confirmedStays: (id: string, signal: AbortSignal) =>
+    http.get<Schema['ConfirmedStay'][]>(`${ownerListing(id)}/bookings`, { signal }),
+  calendarBlocks: (id: string, signal: AbortSignal) =>
+    http.get<Schema['CalendarBlock'][]>(`${ownerListing(id)}/blocks`, { signal }),
+  createCalendarBlock: (id: string, dates: Schema['StayDates'], session: Schema['Session']) =>
+    http.post<Schema['CalendarBlock']>(`${ownerListing(id)}/blocks`, dates, csrf(session)),
+  deleteCalendarBlock: (id: string, blockId: string, session: Schema['Session']) =>
+    http.delete<void>(`${ownerListing(id)}/blocks/${encodeURIComponent(blockId)}`, csrf(session)),
+}

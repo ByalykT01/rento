@@ -1,6 +1,7 @@
 import '@mantine/core/styles.css'
 import '@mantine/dates/styles.css'
 import { Alert, MantineProvider, type MantineColorSchemeManager } from '@mantine/core'
+import { api, isSuccess } from './api'
 import { StrictMode } from 'react'
 import { ListingDetails } from './ListingDetails'
 import { ActiveHolds } from './ActiveHolds'
@@ -16,9 +17,9 @@ function Home() {
   const status = useQuery({
     queryKey: ['status'],
     queryFn: async ({ signal }) => {
-      const response = await fetch('/api/status', { signal })
-      if (!response.ok) throw new Error('The API is unavailable')
-      return response.json() as Promise<{ status: string; postgisVersion: string }>
+      const response = await api.status(signal)
+      if (!isSuccess(response.status)) throw new Error('The API is unavailable')
+      return response.data
     },
   })
 

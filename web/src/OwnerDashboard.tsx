@@ -1,23 +1,15 @@
+import { api, isSuccess } from './api'
 import { Alert, Button, Fieldset, Textarea, TextInput } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { useState, type SubmitEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import './owner.css'
+import type { components } from './api.generated'
 
-type Session = { username: string; csrfHeader: string; csrfToken: string }
-type Draft = {
-  title: string
-  description: string | null
-  maxGuests: number | null
-  longitude: number | null
-  latitude: number | null
-  nightlyRatePln: number | null
-}
-type Listing = Draft & { id: string; status: 'DRAFT' | 'PUBLISHED' }
-type BlockDates = { checkIn: string; checkOut: string }
-type Block = BlockDates & { id: string }
-type ConfirmedStay = BlockDates & { currency: string; totalGrosz: number }
+type Session = components['schemas']['Session']
+type Draft = components['schemas']['ListingDraft']
+type BlockDates = components['schemas']['StayDates']
 type Edit = { id?: string; draft: Draft }
 type Command = { edit: Edit } | { id: string; published: boolean }
 
@@ -26,11 +18,11 @@ export function OwnerDashboard() {
     queryKey: ['owner-session'],
     retry: false,
     queryFn: async ({ signal }): Promise<Session | 'disabled' | 'signed-out'> => {
-      const response = await fetch('/api/owner/session', { signal })
+      const response = await api.ownerSession(signal)
       if (response.status === 401) return 'signed-out'
       if (response.status === 403 || response.status === 404) return 'disabled'
-      if (!response.ok) throw new Error('Could not check the owner session.')
-      return response.json()
+      if (!isSuccess(response.status)) throw new Error('Could not check the owner session.')
+      return response.data
     },
   })
 
@@ -53,25 +45,23 @@ function OwnedListings({ session }: { session: Session }) {
   const [edit, setEdit] = useState<Edit | null>(null)
   const listings = useQuery({
     queryKey: ['owner-listings', session.username],
-    queryFn: async ({ signal }): Promise<Listing[]> => {
-      const response = await fetch('/api/owner/listings', { signal })
-      if (!response.ok) throw new Error('Could not load your listings.')
-      return response.json()
+    queryFn: async ({ signal }) => {
+      const response = await api.ownerListings(signal)
+      if (!isSuccess(response.status)) throw new Error('Could not load your listings.')
+      return response.data
     },
   })
   const save = useMutation({
     mutationFn: async (command: Command) => {
-      const id = 'edit' in command ? command.edit.id : command.id
-      const base = id ? `/api/owner/listings/${id}` : '/api/owner/listings'
-      const response = await fetch('published' in command ? `${base}/publication` : base, {
-        method: id ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json', [session.csrfHeader]: session.csrfToken },
-        body: JSON.stringify('edit' in command ? command.edit.draft : { published: command.published }),
-      })
+      const response = 'published' in command
+        ? await api.setPublication(command.id, { published: command.published }, session)
+        : command.edit.id
+          ? await api.editListing(command.edit.id, command.edit.draft, session)
+          : await api.createListing(command.edit.draft, session)
       if (response.status === 409) throw new Error('Set a public location before publishing.')
       if (response.status === 400) throw new Error('Check the title, guest capacity, nightly rate, and coordinates.')
       if (response.status === 401 || response.status === 403) throw new Error('Sign in again to make changes.')
-      if (!response.ok) throw new Error('Could not save your listing.')
+      if (!isSuccess(response.status)) throw new Error('Could not save your listing.')
     },
     onSuccess: async (_result, command) => {
       if ('edit' in command) setEdit(null)
@@ -166,23 +156,21 @@ function OwnedListings({ session }: { session: Session }) {
 
 function OwnerCalendar({ session, listingId }: { session: Session; listingId: string }) {
   const client = useQueryClient()
-  const listingUrl = `/api/owner/listings/${listingId}`
-  const url = `${listingUrl}/blocks`
   const stays = useQuery({
     queryKey: ['owner-bookings', session.username, listingId],
-    queryFn: async ({ signal }): Promise<ConfirmedStay[]> => {
-      const response = await fetch(`${listingUrl}/bookings`, { signal })
-      if (!response.ok) throw new Error('Could not load confirmed bookings.')
-      return response.json()
+    queryFn: async ({ signal }) => {
+      const response = await api.confirmedStays(listingId, signal)
+      if (!isSuccess(response.status)) throw new Error('Could not load confirmed bookings.')
+      return response.data
     },
   })
   const queryKey = ['owner-blocks', session.username, listingId]
   const blocks = useQuery({
     queryKey,
-    queryFn: async ({ signal }): Promise<Block[]> => {
-      const response = await fetch(url, { signal })
-      if (!response.ok) throw new Error('Could not load blocked dates.')
-      return response.json()
+    queryFn: async ({ signal }) => {
+      const response = await api.calendarBlocks(listingId, signal)
+      if (!isSuccess(response.status)) throw new Error('Could not load blocked dates.')
+      return response.data
     },
   })
   const change = useMutation({
@@ -191,15 +179,13 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
       if (!removing && (!command.checkIn || !command.checkOut || command.checkIn >= command.checkOut)) {
         throw new Error('Choose both dates, with checkout after check-in.')
       }
-      const response = await fetch(removing ? `${url}/${command.remove}` : url, {
-        method: removing ? 'DELETE' : 'POST',
-        headers: { 'Content-Type': 'application/json', [session.csrfHeader]: session.csrfToken },
-        body: removing ? undefined : JSON.stringify(command),
-      })
+      const response = removing
+        ? await api.deleteCalendarBlock(listingId, command.remove, session)
+        : await api.createCalendarBlock(listingId, command, session)
       if (response.status === 409) throw new Error('These dates are already unavailable.')
       if (response.status === 400) throw new Error('Choose a checkout date after check-in.')
       if (response.status === 401 || response.status === 403) throw new Error('Sign in again to make changes.')
-      if (!response.ok) throw new Error('Could not update blocked dates.')
+      if (!isSuccess(response.status)) throw new Error('Could not update blocked dates.')
     },
     onSuccess: async () => {
       await Promise.all([

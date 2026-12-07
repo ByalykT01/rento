@@ -1,3 +1,4 @@
+import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { useEffect, useState, type SubmitEvent } from 'react'
@@ -5,7 +6,7 @@ import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/reac
 import { useNavigate } from '@tanstack/react-router'
 
 import { useRenterSession } from './renterSession'
-import type { components, operations } from './quote-and-hold.generated'
+import type { components, operations } from './api.generated'
 
 export type StayEstimateProps = {
   id: string
@@ -13,15 +14,9 @@ export type StayEstimateProps = {
   checkOut?: string
 }
 
-type Estimate = {
-  currency: 'PLN'
-  nights: number
-  nightlyRateGrosz: number
-  totalGrosz: number
-}
-
-type Quote = operations['issueQuote']['responses'][201]['content']['application/json']
-type Hold = operations['acceptQuote']['responses'][200]['content']['application/json']
+type Estimate = components['schemas']['StayPrice']
+type Quote = components['schemas']['Quote']
+type Hold = components['schemas']['Hold']
 type PriceChanged = operations['acceptQuote']['responses'][412]['content']['application/problem+json']
 
 const pricingErrors: Partial<Record<number, string>> = {
@@ -54,12 +49,11 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
     queryKey: ['listing', id, 'stay-estimate', checkIn, checkOut],
     gcTime: 0,
     queryFn: checkIn && checkOut ? async ({ signal }): Promise<Estimate | string> => {
-      const params = new URLSearchParams({ checkIn, checkOut })
-      const response = await fetch(`/api/listings/${encodeURIComponent(id)}/stay-estimate?${params}`, { signal })
+      const response = await api.estimateStay(id, { checkIn, checkOut }, signal)
       const error = pricingErrors[response.status]
       if (error) return error
-      if (!response.ok) throw new Error('Could not load the stay estimate')
-      return response.json()
+      if (!isSuccess(response.status)) throw new Error('Could not load the stay estimate')
+      return response.data
     } : skipToken,
   })
 
@@ -120,13 +114,9 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
   const [expiredQuoteId, setExpiredQuoteId] = useState<string>()
   const quote = useMutation({
     mutationFn: async (): Promise<Quote> => {
-      const response = await fetch(`/api/listings/${encodeURIComponent(id)}/stay-quotes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ checkIn, checkOut } satisfies components['schemas']['StayDates']),
-      })
-      if (!response.ok) throw new Error(pricingErrors[response.status] ?? 'Could not get a price quote.')
-      return response.json()
+      const response = await api.issueQuote(id, { checkIn, checkOut })
+      if (!isSuccess(response.status)) throw new Error(pricingErrors[response.status] ?? 'Could not get a price quote.')
+      return response.data
     },
   })
 
@@ -135,13 +125,10 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
   const hold = useMutation({
     mutationFn: async (accepted: Quote): Promise<Hold> => {
       if (!renter.data || typeof renter.data === 'string') throw new Error('Sign in as a renter.')
-      const response = await fetch(`/api/renter/holds/${accepted.id}`, {
-        method: 'PUT',
-        headers: { [renter.data.csrfHeader]: renter.data.csrfToken },
-      })
+      const response = await api.acceptQuote(accepted.id, renter.data)
       if (response.status === 412) {
-        const problem = await response.json().catch(() => null) as { type?: string } | null
-        if (problem?.type === priceChangedType) {
+        const problem = response.data
+        if (problem && typeof problem === 'object' && 'type' in problem && problem.type === priceChangedType) {
           quote.mutate()
           throw new Error('The rate changed. Review the new price before holding these dates.')
         }
@@ -151,8 +138,8 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
         throw new Error('This quote is no longer available. Request a new quote.')
       }
       if (response.status === 403 || response.status === 401) throw new Error('Sign in again to hold these dates.')
-      if (!response.ok) throw new Error(pricingErrors[response.status] ?? 'Could not hold these dates. Try again.')
-      return response.json()
+      if (!isSuccess(response.status)) throw new Error(pricingErrors[response.status] ?? 'Could not hold these dates. Try again.')
+      return response.data
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['listings'] })

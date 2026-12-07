@@ -18,4 +18,4 @@
 !web/public/
 !web/public/**
 !docs/
-!docs/quote-and-hold.openapi.yaml
+!docs/rento.openapi.yaml

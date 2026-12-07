@@ -34,7 +34,7 @@ Set `RENTO_API_ORIGIN` when starting Vite to proxy to a different backend addres
 
 Run the linters with `npm run lint --prefix web` and `mvn -f backend/pom.xml validate`. Run backend tests with `mvn -f backend/pom.xml test`. Set `RENTO_TEST_DB_URL` to include integration tests against disposable PostGIS. [CI workflow](.github/workflows/smoke.yml)
 
-For quote and hold changes, agree on the booking rule and its examples first. Then update the [OpenAPI contract](docs/quote-and-hold.openapi.yaml) before changing the HTTP implementation. Run `npm run api:generate --prefix web` and include the generated TypeScript declarations with the change. Keep booking rules in the application and inventory constraints in PostgreSQL. The container build checks that the declarations match the contract, and the smoke tests validate live responses against it.
+For API changes, agree on the domain rule and its examples first. Then update the [OpenAPI contract](docs/rento.openapi.yaml) before changing the HTTP implementation. Run `npm run api:generate --prefix web` and include the generated TypeScript declarations with the change. Frontend API calls go through the shared Axios client in `web/src/api.ts`. Keep booking rules in the application and inventory constraints in PostgreSQL. The container build checks that the declarations match the contract, and the smoke tests validate live responses against it.
 
 ## License
 

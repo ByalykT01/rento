@@ -1,3 +1,4 @@
+import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
@@ -6,11 +7,11 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { Map, Marker } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './discovery.css'
+import type { components, operations } from './api.generated'
 
-type Viewport = { west: number; south: number; east: number; north: number }
-type Listing = { id: string; title: string; longitude: number; latitude: number }
-type StayDates = { checkIn: string; checkOut: string }
-type SearchResult = { listings: Listing[]; truncated: boolean }
+type Viewport = Omit<operations['searchListings']['parameters']['query'], keyof StayDates>
+type StayDates = components['schemas']['StayDates']
+type Listing = components['schemas']['ListingSearchResult']['listings'][number]
 
 const initialViewport: Viewport = { west: 20.95, south: 52.17, east: 21.10, north: 52.29 }
 const emptyListings: Listing[] = []
@@ -27,18 +28,10 @@ export function Discovery() {
   const [mapUnavailable, setMapUnavailable] = useState(false)
   const search = useQuery({
     queryKey: ['listings', viewport, dates],
-    queryFn: async ({ signal }): Promise<SearchResult> => {
-      const { west, south, east, north } = viewport
-      const params = new URLSearchParams({
-        west: String(west), south: String(south), east: String(east), north: String(north),
-      })
-      if (dates) {
-        params.set('checkIn', dates.checkIn)
-        params.set('checkOut', dates.checkOut)
-      }
-      const response = await fetch(`/api/listings?${params}`, { signal })
-      if (!response.ok) throw new Error('Search unavailable')
-      return response.json()
+    queryFn: async ({ signal }) => {
+      const response = await api.searchListings({ ...viewport, ...dates }, signal)
+      if (!isSuccess(response.status)) throw new Error('Search unavailable')
+      return response.data
     },
   })
   const listings = search.data?.listings ?? emptyListings

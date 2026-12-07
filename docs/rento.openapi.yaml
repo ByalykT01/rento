@@ -1,0 +1,651 @@
+openapi: 3.1.0
+info:
+  title: Rento API
+  version: 1.0.0
+paths:
+  /api/listings/{id}/stay-quotes:
+    post:
+      operationId: issueQuote
+      summary: Issue a quote for a published listing
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StayDates' }
+            example: { checkIn: '2035-06-10', checkOut: '2035-06-12' }
+      responses:
+        '201':
+          description: An immutable price snapshot valid for 15 minutes. Accepting it rechecks the current price and availability.
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400': { description: Invalid stay dates or request body }
+        '404': { description: Listing unavailable }
+        '409': { description: Dates unavailable }
+        '415': { description: Request body must be JSON }
+        '422': { description: Nightly rate unavailable }
+  /api/stay-quotes/{id}:
+    get:
+      operationId: readQuote
+      summary: Read an unexpired quote
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The original quote and price
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400': { description: Invalid quote ID }
+        '404':
+          description: Unknown or expired quote
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/renter/holds/{quoteId}:
+    put:
+      operationId: acceptQuote
+      summary: Accept a quote and claim the dates for ten minutes
+      description: Requires the renter role and the CSRF header and token returned by the renter session endpoint.
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The new hold or the caller's existing active hold for this quote. Retrying an active hold does not extend it.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hold' }
+        '400': { description: Invalid quote ID }
+        '401': { description: Sign-in required }
+        '403':
+          description: Renter role or CSRF token required
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '404': { description: Listing or local renter endpoint unavailable }
+        '409': { description: Dates unavailable }
+        '410':
+          description: Quote no longer usable. Request a fresh quote.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '412':
+          description: The rate changed. Request a fresh quote and have the renter accept it before trying again. No hold was created.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                required: [type, status]
+                properties:
+                  type: { const: 'https://github.com/ByalykT01/rento#price-changed' }
+                  status: { const: 412 }
+        '422': { description: Nightly rate unavailable }
+  /api/status:
+    get:
+      operationId: getStatus
+      summary: Check API and PostGIS status
+      responses:
+        '200':
+          description: Check API and PostGIS status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Status' }
+  /api/listings:
+    get:
+      operationId: searchListings
+      summary: Find published listings in a viewport
+      parameters:
+        - name: west
+          in: query
+          required: true
+          schema: { type: number }
+        - name: south
+          in: query
+          required: true
+          schema: { type: number }
+        - name: east
+          in: query
+          required: true
+          schema: { type: number }
+        - name: north
+          in: query
+          required: true
+          schema: { type: number }
+        - name: checkIn
+          in: query
+          schema: { type: string, format: date }
+        - name: checkOut
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Find published listings in a viewport
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingSearchResult' }
+        '400': { $ref: '#/components/responses/Error400' }
+  /api/listings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getListing
+      summary: Read a published listing
+      responses:
+        '200':
+          description: Read a published listing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingDetails' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/listings/{id}/stay-estimate:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: estimateStay
+      summary: Estimate the price of an available stay
+      parameters:
+        - name: checkIn
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: checkOut
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Estimate the price of an available stay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StayPrice' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+        '422': { $ref: '#/components/responses/Error422' }
+  /api/renter/session:
+    get:
+      operationId: getRenterSession
+      summary: Read the current renter session
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Read the current renter session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/renter/holds:
+    get:
+      operationId: listHolds
+      summary: List the renter’s active holds
+      security:
+        - session: []
+      responses:
+        '200':
+          description: List the renter’s active holds
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Hold' } }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/renter/bookings:
+    get:
+      operationId: listBookings
+      summary: List the renter’s bookings
+      security:
+        - session: []
+      responses:
+        '200':
+          description: List the renter’s bookings
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Booking' } }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/renter/bookings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    put:
+      operationId: payBooking
+      summary: Submit a demo payment decision
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DemoPayment' }
+      responses:
+        '200':
+          description: Submit a demo payment decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '402': { $ref: '#/components/responses/Error402' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '410': { $ref: '#/components/responses/Error410' }
+  /api/renter/bookings/{id}/cancellation:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    put:
+      operationId: cancelBooking
+      summary: Cancel a confirmed booking
+      security:
+        - session: []
+          csrf: []
+      responses:
+        '200':
+          description: Cancel a confirmed booking
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /api/owner/session:
+    get:
+      operationId: getOwnerSession
+      summary: Read the current owner session
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Read the current owner session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/owner/listings:
+    get:
+      operationId: listOwnerListings
+      summary: List the owner’s listings
+      security:
+        - session: []
+      responses:
+        '200':
+          description: List the owner’s listings
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/OwnerListing' } }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+    post:
+      operationId: createListing
+      summary: Create a listing draft
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListingDraft' }
+      responses:
+        '201':
+          description: Create a listing draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnerListing' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/owner/listings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    put:
+      operationId: editListing
+      summary: Edit a listing draft
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListingDraft' }
+      responses:
+        '200':
+          description: Edit a listing draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnerListing' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/owner/listings/{id}/publication:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    put:
+      operationId: setPublication
+      summary: Publish or unpublish a listing
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Publication' }
+      responses:
+        '200':
+          description: Publish or unpublish a listing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnerListing' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /api/owner/listings/{id}/bookings:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: listConfirmedStays
+      summary: List confirmed stays for an owned listing
+      security:
+        - session: []
+      responses:
+        '200':
+          description: List confirmed stays for an owned listing
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/ConfirmedStay' } }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/owner/listings/{id}/blocks:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: listCalendarBlocks
+      summary: List manual blocks for an owned listing
+      security:
+        - session: []
+      responses:
+        '200':
+          description: List manual blocks for an owned listing
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/CalendarBlock' } }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+    post:
+      operationId: createCalendarBlock
+      summary: Block dates on an owned listing
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StayDates' }
+      responses:
+        '201':
+          description: Block dates on an owned listing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarBlock' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /api/owner/listings/{id}/blocks/{blockId}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/blockId'
+    delete:
+      operationId: deleteCalendarBlock
+      summary: Remove a manual calendar block
+      security:
+        - session: []
+          csrf: []
+      responses:
+        '204':
+          description: Removed
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+components:
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    blockId:
+      name: blockId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error400:
+      description: Invalid request
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Error401:
+      description: Sign-in required
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Error402:
+      description: Demo payment declined
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Error403:
+      description: Required role or CSRF token missing
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Error404:
+      description: Resource or endpoint unavailable
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Error409:
+      description: Request conflicts with current state
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Error410:
+      description: Hold expired
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Error422:
+      description: Nightly rate unavailable
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-TOKEN
+  schemas:
+    Problem:
+      type: object
+      required: [type, status]
+      properties:
+        type: { type: string, format: uri-reference }
+        status: { type: integer }
+        title: { type: string }
+        detail: { type: string }
+    StayDates:
+      type: object
+      required: [checkIn, checkOut]
+      description: Local calendar dates. Checkout is exclusive and must follow check-in.
+      properties:
+        checkIn: { type: string, format: date }
+        checkOut: { type: string, format: date }
+    Quote:
+      allOf:
+        - $ref: '#/components/schemas/StayDates'
+        - type: object
+          required: [id, listingId, expiresAt, price]
+          properties:
+            id: { type: string, format: uuid }
+            listingId: { type: string, format: uuid }
+            expiresAt: { type: string, format: date-time }
+            price: { $ref: '#/components/schemas/StayPrice' }
+      examples:
+        - id: 'a0b0c0d0-0000-4000-8000-000000000001'
+          listingId: 'a0b0c0d0-0000-4000-8000-000000000002'
+          checkIn: '2035-06-10'
+          checkOut: '2035-06-12'
+          expiresAt: '2035-06-01T12:15:00Z'
+          price: { currency: PLN, nights: 2, nightlyRateGrosz: 25000, totalGrosz: 50000 }
+    Hold:
+      allOf:
+        - $ref: '#/components/schemas/StayDates'
+        - type: object
+          required: [quoteId, unitId, expiresAt, currency, totalGrosz]
+          properties:
+            quoteId: { type: string, format: uuid }
+            unitId: { type: string, format: uuid }
+            expiresAt: { type: string, format: date-time }
+            currency: { const: PLN }
+            totalGrosz: { type: integer, minimum: 1, description: Accepted stay total in grosz. }
+    Status:
+      type: object
+      required: [status, postgisVersion]
+      properties:
+        status: { const: ok }
+        postgisVersion: { type: string }
+    Session:
+      type: object
+      required: [username, csrfHeader, csrfToken]
+      properties:
+        username: { type: string }
+        csrfHeader: { type: string }
+        csrfToken: { type: string }
+    ListingDetails:
+      type: object
+      required: [id, title, description, maxGuests]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        maxGuests: { type: [integer, 'null'] }
+    ListingSearchResult:
+      type: object
+      required: [listings, truncated]
+      properties:
+        listings:
+          type: array
+          items:
+            type: object
+            required: [id, title, longitude, latitude]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+              longitude: { type: number }
+              latitude: { type: number }
+        truncated: { type: boolean }
+    StayPrice:
+      type: object
+      required: [currency, nights, nightlyRateGrosz, totalGrosz]
+      properties:
+        currency: { const: PLN }
+        nights: { type: integer, minimum: 1 }
+        nightlyRateGrosz: { type: integer, minimum: 1 }
+        totalGrosz: { type: integer, minimum: 1, description: One PLN is 100 grosz. }
+    ListingDraft:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 4000 }
+        maxGuests: { type: [integer, 'null'], minimum: 1 }
+        longitude: { type: [number, 'null'], minimum: -180, maximum: 180 }
+        latitude: { type: [number, 'null'], minimum: -90, maximum: 90 }
+        nightlyRatePln: { type: [number, 'null'], minimum: 0.01, maximum: 21474836.47 }
+    OwnerListing:
+      allOf:
+        - $ref: '#/components/schemas/ListingDraft'
+        - type: object
+          required: [id, status, description, maxGuests, longitude, latitude, nightlyRatePln]
+          properties:
+            id: { type: string, format: uuid }
+            status: { enum: [DRAFT, PUBLISHED] }
+    Publication:
+      type: object
+      required: [published]
+      properties:
+        published: { type: boolean }
+    CalendarBlock:
+      allOf:
+        - $ref: '#/components/schemas/StayDates'
+        - type: object
+          required: [id]
+          properties:
+            id: { type: string, format: uuid }
+    ConfirmedStay:
+      allOf:
+        - $ref: '#/components/schemas/StayDates'
+        - type: object
+          required: [currency, totalGrosz]
+          properties:
+            currency: { const: PLN }
+            totalGrosz: { type: integer, minimum: 1 }
+    DemoPayment:
+      type: object
+      required: [outcome]
+      properties:
+        outcome: { enum: [APPROVE, DECLINE] }
+    Booking:
+      allOf:
+        - $ref: '#/components/schemas/ConfirmedStay'
+        - type: object
+          required: [id, title, status, cancellable]
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string }
+            status: { enum: [CAPTURE_PENDING, CONFIRMED, CANCELLED] }
+            cancellable: { type: boolean }

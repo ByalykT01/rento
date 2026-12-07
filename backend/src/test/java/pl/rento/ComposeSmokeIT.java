@@ -30,11 +30,7 @@ import static java.time.Duration.ofMillis;
 import static java.time.Duration.ofSeconds;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.equalTo;
-import static org.hamcrest.Matchers.hasEntry;
-import static org.hamcrest.Matchers.hasItem;
 
 public class ComposeSmokeIT {
     private static final Pattern FRONTEND_BUNDLE = Pattern.compile("<script[^>]+src=\"(/assets/[^\"]+\\.js)\"");
@@ -51,7 +47,7 @@ public class ComposeSmokeIT {
 
     @BeforeClass(alwaysRun = true)
     public void loadDemoSettings() throws IOException {
-        contract = yaml.readTree(Path.of("..", "docs", "quote-and-hold.openapi.yaml").toFile());
+        contract = yaml.readTree(Path.of("..", "docs", "rento.openapi.yaml").toFile());
         var demoSettings = new Properties();
         try (var settings = Files.newBufferedReader(Path.of("..", ".env.example"))) {
             demoSettings.load(settings);
@@ -64,8 +60,7 @@ public class ComposeSmokeIT {
 
     @Test(groups = "smoke")
     public void statusReportsHealthy() {
-        request().when().get("/api/status")
-                .then().statusCode(200).body("status", equalTo("ok"));
+        assertJsonResponse(request().get("/api/status"), "/api/status", "get", 200);
     }
 
     @Test(groups = "smoke")
@@ -90,8 +85,18 @@ public class ComposeSmokeIT {
         String listingId = createDraft(owner, "Publication smoke listing");
         setPublication(owner, listingId, true);
 
-        request().when().get("/api/listings/{id}", listingId)
-                .then().statusCode(200).body("title", equalTo("Publication smoke listing"));
+        var listing = request().get("/api/listings/{id}", listingId);
+        assertJsonResponse(listing, "/api/listings/{id}", "get", 200);
+        assertThat(listing.jsonPath().getString("title")).isEqualTo("Publication smoke listing");
+
+        var matches = request().queryParams(Map.of("west", 20, "south", 52, "east", 22, "north", 53))
+                .get("/api/listings");
+        assertJsonResponse(matches, "/api/listings", "get", 200);
+        assertThat(matches.jsonPath().getList("listings.id", String.class)).contains(listingId);
+
+        var owned = requestAs(owner).get("/api/owner/listings");
+        assertJsonResponse(owned, "/api/owner/listings", "get", 200);
+        assertThat(owned.jsonPath().getList("id", String.class)).contains(listingId);
     }
 
     @Test(groups = "smoke")
@@ -102,6 +107,9 @@ public class ComposeSmokeIT {
         LocalDate checkIn = LocalDate.now().plusDays(14);
         String checkOut = checkIn.plusDays(2).toString();
         var renter = signIn(renterAccount);
+        var estimate = request().queryParam("checkIn", checkIn.toString()).queryParam("checkOut", checkOut)
+                .get("/api/listings/{id}/stay-estimate", listingId);
+        assertJsonResponse(estimate, "/api/listings/{id}/stay-estimate", "get", 200);
         var issued = request().contentType(JSON)
                 .body(Map.of("checkIn", checkIn.toString(), "checkOut", checkOut))
                 .post(ISSUE_QUOTE, listingId);
@@ -118,20 +126,30 @@ public class ComposeSmokeIT {
         assertContractResponse(held, ACCEPT_QUOTE, "put", 200, "application/json");
         assertThat(held.jsonPath().getLong("totalGrosz")).isEqualTo(issued.jsonPath().getLong("price.totalGrosz"));
 
-        requestAs(renter).contentType(JSON).body(Map.of("outcome", "APPROVE"))
-                .when().put("/api/renter/bookings/{id}", quoteId)
-                .then().statusCode(200);
+        var activeHolds = requestAs(renter).get("/api/renter/holds");
+        assertJsonResponse(activeHolds, "/api/renter/holds", "get", 200);
+        assertThat(activeHolds.jsonPath().getList("quoteId", String.class)).contains(quoteId);
 
-        await().atMost(ofSeconds(15)).pollInterval(ofMillis(250)).untilAsserted(() ->
-                requestAs(renter).when().get("/api/renter/bookings")
-                        .then().statusCode(200).body("$", hasItem(allOf(
-                                hasEntry("id", quoteId), hasEntry("status", "CONFIRMED")))));
+        var payment = requestAs(renter).contentType(JSON).body(Map.of("outcome", "APPROVE"))
+                .put("/api/renter/bookings/{id}", quoteId);
+        assertJsonResponse(payment, "/api/renter/bookings/{id}", "put", 200);
 
-        List<Map<String, Object>> stays = requestAs(owner)
-                .when().get("/api/owner/listings/{id}/bookings", listingId)
-                .then().statusCode(200).extract().jsonPath().getList("$");
+        var bookings = await().atMost(ofSeconds(15)).pollInterval(ofMillis(250)).until(
+                () -> requestAs(renter).get("/api/renter/bookings"),
+                response -> response.statusCode() == 200
+                        && response.jsonPath().<Map<String, Object>>getList("$").stream()
+                                .anyMatch(row -> quoteId.equals(row.get("id")) && "CONFIRMED".equals(row.get("status"))));
+        assertJsonResponse(bookings, "/api/renter/bookings", "get", 200);
+
+        var confirmed = requestAs(owner).get("/api/owner/listings/{id}/bookings", listingId);
+        assertJsonResponse(confirmed, "/api/owner/listings/{id}/bookings", "get", 200);
+        List<Map<String, Object>> stays = confirmed.jsonPath().getList("$");
         assertThat(stays).containsExactly(Map.of(
                 "checkIn", checkIn.toString(), "checkOut", checkOut, "currency", "PLN", "totalGrosz", 50_000));
+
+        var cancelled = requestAs(renter).put("/api/renter/bookings/{id}/cancellation", quoteId);
+        assertJsonResponse(cancelled, "/api/renter/bookings/{id}/cancellation", "put", 200);
+        assertThat(cancelled.jsonPath().getString("status")).isEqualTo("CANCELLED");
     }
 
     @Test(groups = "smoke")
@@ -146,16 +164,43 @@ public class ComposeSmokeIT {
                 .post(ISSUE_QUOTE, listingId)
                 .then().statusCode(201).extract().path("id");
         setPublication(owner, listingId, false);
-        requestAs(owner).contentType(JSON).body(Map.of(
+        var updated = requestAs(owner).contentType(JSON).body(Map.of(
                         "title", "Price change smoke listing", "longitude", 21.013, "latitude", 52.249,
                         "nightlyRatePln", 300))
-                .put("/api/owner/listings/{id}", listingId)
-                .then().statusCode(200);
+                .put("/api/owner/listings/{id}", listingId);
+        assertJsonResponse(updated, "/api/owner/listings/{id}", "put", 200);
 
         setPublication(owner, listingId, true);
 
         var rejected = requestAs(renter).put(ACCEPT_QUOTE, quoteId);
         assertContractResponse(rejected, ACCEPT_QUOTE, "put", 412, "application/problem+json");
+    }
+
+    @Test(groups = "smoke")
+    public void ownerCanAddAndRemoveCalendarBlock() {
+        var owner = signIn(ownerAccount);
+        var listingId = createDraft(owner, "Calendar smoke listing");
+        var path = "/api/owner/listings/{id}/blocks";
+        var checkIn = LocalDate.now().plusDays(14);
+        var created = requestAs(owner).contentType(JSON)
+                .body(Map.of("checkIn", checkIn.toString(), "checkOut", checkIn.plusDays(2).toString()))
+                .post(path, listingId);
+        assertJsonResponse(created, path, "post", 201);
+        String blockId = created.path("id");
+
+        var blocks = requestAs(owner).get(path, listingId);
+        assertJsonResponse(blocks, path, "get", 200);
+        assertThat(blocks.jsonPath().getList("id", String.class)).containsExactly(blockId);
+
+        var deletePath = path + "/{blockId}";
+        var deleted = requestAs(owner).delete(deletePath, listingId, blockId);
+        assertThat(contract.path("paths").path(deletePath).path("delete").path("responses").has("204")).isTrue();
+        deleted.then().statusCode(204);
+        assertThat(deleted.asString()).isEmpty();
+    }
+
+    private void assertJsonResponse(Response response, String path, String method, int status) {
+        assertContractResponse(response, path, method, status, "application/json");
     }
 
     private void assertContractResponse(Response response, String path, String method, int status, String mediaType) {
@@ -173,16 +218,17 @@ public class ComposeSmokeIT {
     }
 
     private String createDraft(Session owner, String title) {
-        return requestAs(owner).contentType(JSON).body(Map.of(
+        var created = requestAs(owner).contentType(JSON).body(Map.of(
                         "title", title, "longitude", 21.013, "latitude", 52.249, "nightlyRatePln", 250))
-                .when().post("/api/owner/listings")
-                .then().statusCode(201).extract().path("id");
+                .post("/api/owner/listings");
+        assertJsonResponse(created, "/api/owner/listings", "post", 201);
+        return created.path("id");
     }
 
     private void setPublication(Session owner, String listingId, boolean published) {
-        requestAs(owner).contentType(JSON).body(Map.of("published", published))
-                .when().put("/api/owner/listings/{id}/publication", listingId)
-                .then().statusCode(200);
+        var path = "/api/owner/listings/{id}/publication";
+        var response = requestAs(owner).contentType(JSON).body(Map.of("published", published)).put(path, listingId);
+        assertJsonResponse(response, path, "put", 200);
     }
 
     private Session signIn(DemoAccount account) {
@@ -191,8 +237,10 @@ public class ComposeSmokeIT {
                 .formParam("username", account.username()).formParam("password", account.password())
                 .when().post("/login").then().statusCode(302);
 
-        var session = request().filter(cookies).accept(JSON).get(account.sessionEndpoint())
-                .then().statusCode(200).body("username", equalTo(account.username())).extract().jsonPath();
+        var response = request().filter(cookies).accept(JSON).get(account.sessionEndpoint());
+        assertJsonResponse(response, account.sessionEndpoint(), "get", 200);
+        var session = response.jsonPath();
+        assertThat(session.getString("username")).isEqualTo(account.username());
         return new Session(cookies, session.getString("csrfHeader"), session.getString("csrfToken"));
     }
 
