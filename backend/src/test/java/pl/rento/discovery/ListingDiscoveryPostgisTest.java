@@ -91,7 +91,7 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
         mvc.perform(get("/api/listings/{id}", studio)).andExpect(status().isOk());
         mvc.perform(get("/api/listings/{id}/stay-estimate", studio)
                         .param("checkIn", "2035-06-10").param("checkOut", "2035-06-13"))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.detail").value("Nightly rate unavailable"));
     }
 

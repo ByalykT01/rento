@@ -36,7 +36,7 @@ public class StayPricing {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Stay dates are unavailable");
         }
         if (stay.nightlyRateGrosz() == null) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Nightly rate unavailable");
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Nightly rate unavailable");
         }
 
         return Price.from(dates, "PLN", stay.nightlyRateGrosz());

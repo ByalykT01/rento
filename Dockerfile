@@ -8,7 +8,7 @@ COPY web/src/ ./src/
 COPY web/public/ ./public/
 RUN npm run build
 
-FROM maven:3.9-eclipse-temurin-21-alpine AS backend-build
+FROM maven:3.10.2-eclipse-temurin-25-alpine AS backend-build
 WORKDIR /build
 COPY backend/pom.xml ./
 COPY backend/src/ ./src/
@@ -16,7 +16,7 @@ RUN --mount=type=cache,id=rento-maven,target=/root/.m2,sharing=locked \
     mvn -B -ntp package && \
     java -Djarmode=tools -jar target/rento-0.0.1-SNAPSHOT.jar extract --layers --destination /layers
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 COPY --from=backend-build /layers/dependencies/ ./
 COPY --from=backend-build /layers/spring-boot-loader/ ./

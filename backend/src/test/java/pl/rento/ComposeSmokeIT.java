@@ -140,7 +140,7 @@ public class ComposeSmokeIT {
 
     private RequestSpecification request() {
         return given().baseUri(baseUrl).config(config().httpClient(httpClientConfig()
-                .setParam("http.connection.timeout", 10_000).setParam("http.socket.timeout", 10_000)));
+                .connectTimeout(ofSeconds(10)).readTimeout(ofSeconds(10))));
     }
 
     private record DemoAccount(String username, String password, String sessionEndpoint) {}
