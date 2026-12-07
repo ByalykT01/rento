@@ -115,7 +115,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
         checkout.captureAuthorizedPayments();
 
         var booking = checkout.list(renter).getFirst();
-        assertThat(booking.status()).isEqualTo("CONFIRMED");
+        assertThat(booking.status()).isEqualTo(DemoCheckout.BookingStatus.CONFIRMED);
         assertThat(booking.totalGrosz()).isEqualTo(50_000);
         assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
         assertThat(jdbc.sql("SELECT payment_accepted_at IS NULL FROM reservation_holds WHERE quote_id = ?")
@@ -130,7 +130,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
 
         checkout.captureAuthorizedPayments();
 
-        assertThat(booking.status()).isEqualTo("CONFIRMED");
+        assertThat(booking.status()).isEqualTo(DemoCheckout.BookingStatus.CONFIRMED);
         assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
         assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?")
                 .param(quoteId).query(Integer.class).single()).isEqualTo(1);
@@ -138,7 +138,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
 
     @Test(groups = {"integration", "regression"})
     public void ownerSeesBookingOnlyAfterCapture() throws Exception {
-        assertThat(authorizePayment().status()).isEqualTo("CAPTURE_PENDING");
+        assertThat(authorizePayment().status()).isEqualTo(DemoCheckout.BookingStatus.CAPTURE_PENDING);
         ownerBookings("test-owner").andExpect(status().isOk()).andExpect(content().json("[]"));
 
         checkout.captureAuthorizedPayments();

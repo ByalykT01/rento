@@ -56,7 +56,7 @@ class DemoCheckout {
         if (payment.outcome() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         String username = renter.getName();
         var booking = bookingForUpdate(username, id);
-        if (!booking.status().equals("HELD")) return booking;
+        if (booking.status() != BookingStatus.HELD) return booking;
 
         // Check the deadline after acquiring the lock, including time spent waiting for another checkout.
         boolean active = jdbc.sql("SELECT expires_at > clock_timestamp() FROM reservation_holds WHERE quote_id = ?")
@@ -78,7 +78,7 @@ class DemoCheckout {
     public Booking cancel(Principal renter, @PathVariable UUID id) {
         String username = renter.getName();
         var booking = bookingForUpdate(username, id);
-        if (booking.status().equals("CANCELLED")) return booking;
+        if (booking.status() == BookingStatus.CANCELLED) return booking;
         if (!booking.isCancellable()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only confirmed bookings before check-in day can be cancelled");
         }
@@ -112,11 +112,12 @@ class DemoCheckout {
     }
 
     enum Outcome { APPROVE, DECLINE }
+    enum BookingStatus { HELD, CAPTURE_PENDING, CONFIRMED, CANCELLED }
     record Payment(Outcome outcome) {}
     record Booking(UUID id, String title, LocalDate checkIn, LocalDate checkOut, String currency,
-                   long totalGrosz, String status) {
+                   long totalGrosz, BookingStatus status) {
         public boolean isCancellable() {
-            return status.equals("CONFIRMED") && checkIn.isAfter(LocalDate.now(BOOKING_ZONE));
+            return status == BookingStatus.CONFIRMED && checkIn.isAfter(LocalDate.now(BOOKING_ZONE));
         }
     }
 }
