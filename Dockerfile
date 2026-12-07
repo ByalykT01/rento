@@ -3,14 +3,15 @@ FROM node:22-alpine AS web-build
 WORKDIR /build
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,id=rento-npm,target=/root/.npm npm ci --no-audit --no-fund
-COPY web/index.html web/tsconfig.json web/vite.config.ts ./
+COPY web/index.html web/tsconfig.json web/vite.config.ts web/eslint.config.js ./
 COPY web/src/ ./src/
 COPY web/public/ ./public/
-RUN npm run build
+RUN npm run lint && npm run build
 
 FROM maven:3.10.2-eclipse-temurin-25-alpine AS backend-build
 WORKDIR /build
 COPY backend/pom.xml ./
+COPY backend/config/checkstyle.xml ./config/checkstyle.xml
 COPY backend/src/ ./src/
 RUN --mount=type=cache,id=rento-maven,target=/root/.m2,sharing=locked \
     mvn -B -ntp package && \

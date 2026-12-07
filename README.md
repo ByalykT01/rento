@@ -16,7 +16,7 @@ Open `http://127.0.0.1:8080`. Find the owner and renter credentials in `.env.exa
 
 ## Development
 
-Use JDK 25, Maven 3.10.2, and Node.js 22.12+ with npm. With `.env` set up, start PostGIS and the API.
+Use JDK 25, Maven 3.10.2, and Node.js 22.13+ with npm. With `.env` set up, start PostGIS and the API.
 
 ```sh
 docker compose -f compose.yaml -f compose.dev.yaml up --wait db
@@ -30,7 +30,9 @@ npm ci --prefix web
 npm run dev --prefix web
 ```
 
-Run backend tests with `mvn -f backend/pom.xml test`. Set `RENTO_TEST_DB_URL` to include integration tests against a disposable PostGIS database. CI also runs HTTP smoke tests against Compose. [CI workflow](.github/workflows/smoke.yml)
+Set `RENTO_API_ORIGIN` when starting Vite to proxy to a different backend address.
+
+Run the linters with `npm run lint --prefix web` and `mvn -f backend/pom.xml validate`. Run backend tests with `mvn -f backend/pom.xml test`. Set `RENTO_TEST_DB_URL` to include integration tests against disposable PostGIS. [CI workflow](.github/workflows/smoke.yml)
 
 ## License
 

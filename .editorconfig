@@ -1,0 +1,12 @@
+root = true
+
+[*.{java,sql,js,ts,tsx,json,css,xml,yaml,yml}]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{java,sql}]
+indent_size = 4

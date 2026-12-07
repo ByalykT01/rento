@@ -61,6 +61,7 @@ export function Discovery() {
         },
       })
     } catch {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- MapLibre initialization can fail after mounting.
       setMapUnavailable(true)
       return
     }

@@ -2,6 +2,8 @@
 !Dockerfile
 !backend/
 !backend/pom.xml
+!backend/config/
+!backend/config/checkstyle.xml
 !backend/src/
 !backend/src/**
 !web/
@@ -10,6 +12,7 @@
 !web/index.html
 !web/tsconfig.json
 !web/vite.config.ts
+!web/eslint.config.js
 !web/src/
 !web/src/**
 !web/public/
