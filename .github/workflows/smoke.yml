@@ -14,7 +14,9 @@ jobs:
     timeout-minutes: 15
     env:
       COMPOSE_PROJECT_NAME: rento-ci
+      COMPOSE_FILE: compose.yaml:compose.dev.yaml
       RENTO_PORT: 18080
+      RENTO_TEST_DB_URL: jdbc:postgresql://127.0.0.1:55432/rento
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,8 +27,8 @@ jobs:
           cp .env.example .env
           docker compose up -d --build --wait --wait-timeout 90
 
-      - name: Test booking
-        run: python3 dev/smoke.py
+      - name: Run backend test suite
+        run: JAVA_HOME="$JAVA_HOME_21_X64" mvn -B -ntp -f backend/pom.xml -Psmoke verify
 
       - name: Show logs on failure
         if: failure()
