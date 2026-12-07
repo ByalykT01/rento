@@ -1,0 +1,169 @@
+package pl.rento.booking;
+
+import java.security.Principal;
+import java.time.LocalDate;
+import java.util.UUID;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.testng.AbstractTransactionalTestNGSpringContextTests;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+
+import pl.rento.inventory.ListingAvailability;
+import pl.rento.inventory.StayDates;
+import pl.rento.testing.ListingFixture;
+import pl.rento.testing.PostgisIntegration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@PostgisIntegration
+public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringContextTests {
+    private static final String RENTER_USERNAME = "test-renter";
+    private static final DemoCheckout.Payment APPROVE = new DemoCheckout.Payment(DemoCheckout.Outcome.APPROVE);
+    private final Principal renter = () -> RENTER_USERNAME;
+
+    @Autowired JdbcClient jdbc;
+    @Autowired StayQuotes quotes;
+    @Autowired ReservationHolds holds;
+    @Autowired DemoCheckout checkout;
+    @Autowired MockMvc mvc;
+
+    private UUID listingId;
+    private UUID quoteId;
+    private LocalDate checkIn;
+
+    @BeforeMethod(alwaysRun = true)
+    public void issueStayQuote() {
+        listingId = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
+        checkIn = LocalDate.now().plusDays(7);
+        quoteId = quotes.issue(listingId, new StayDates(checkIn, checkIn.plusDays(2))).id();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void declinedPaymentLeavesHoldAvailableForRetry() throws Exception {
+        holds.accept(renter, quoteId);
+        var renterAccount = user(RENTER_USERNAME).roles("RENTER");
+        String endpoint = "/api/renter/bookings/{id}";
+
+        mvc.perform(put(endpoint, quoteId).with(renterAccount).with(csrf()).contentType(APPLICATION_JSON)
+                        .content("""
+                                {"outcome":"DECLINE"}
+                                """))
+                .andExpect(status().isPaymentRequired())
+                .andExpect(jsonPath("$.detail").value("Demo payment declined"));
+        assertThat(holds.active(renter)).extracting(ReservationHolds.Hold::quoteId).contains(quoteId);
+        assertThat(checkout.list(renter)).extracting(DemoCheckout.Booking::id).doesNotContain(quoteId);
+
+        mvc.perform(put(endpoint, quoteId).with(renterAccount).with(csrf()).contentType(APPLICATION_JSON)
+                        .content("""
+                                {"outcome":"APPROVE"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CAPTURE_PENDING"));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void expiredUnpaidHoldCannotBeCharged() throws Exception {
+        holds.accept(renter, quoteId);
+        jdbc.sql("UPDATE reservation_holds SET expires_at = now() WHERE quote_id = ?").param(quoteId).update();
+
+        mvc.perform(put("/api/renter/bookings/{id}", quoteId).with(user(RENTER_USERNAME).roles("RENTER"))
+                        .with(csrf()).contentType(APPLICATION_JSON).content("""
+                                {"outcome":"APPROVE"}
+                                """))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.detail").value("Hold expired"));
+        assertThat(checkout.list(renter)).extracting(DemoCheckout.Booking::id).doesNotContain(quoteId);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void anotherRenterCannotPayForHold() throws Exception {
+        holds.accept(renter, quoteId);
+
+        mvc.perform(put("/api/renter/bookings/{id}", quoteId).with(user("other-renter").roles("RENTER"))
+                        .with(csrf()).contentType(APPLICATION_JSON).content("""
+                                {"outcome":"APPROVE"}
+                                """))
+                .andExpect(status().isNotFound());
+
+        assertThat(holds.active(renter)).extracting(ReservationHolds.Hold::quoteId).contains(quoteId);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void authorizedPaymentSurvivesHoldAndQuoteExpiry() {
+        authorizePayment();
+        jdbc.sql("""
+                UPDATE reservation_holds SET expires_at = now(), payment_accepted_at = now()
+                WHERE quote_id = ?
+                """).param(quoteId).update();
+        jdbc.sql("DELETE FROM stay_quotes WHERE id = ?").param(quoteId).update();
+        assertThat(jdbc.sql(ListingAvailability.RELEASE_EXPIRED).param(listingId).update()).isZero();
+        quotes.removeExpired();
+
+        checkout.captureAuthorizedPayments();
+
+        var booking = checkout.list(renter).getFirst();
+        assertThat(booking.status()).isEqualTo("CONFIRMED");
+        assertThat(booking.totalGrosz()).isEqualTo(50_000);
+        assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
+        assertThat(jdbc.sql("SELECT payment_accepted_at IS NULL FROM reservation_holds WHERE quote_id = ?")
+                .param(quoteId).query(Boolean.class).single()).isTrue();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void repeatedCaptureAndPaymentKeepOneBooking() {
+        authorizePayment();
+        checkout.captureAuthorizedPayments();
+        var booking = checkout.list(renter).getFirst();
+
+        checkout.captureAuthorizedPayments();
+
+        assertThat(booking.status()).isEqualTo("CONFIRMED");
+        assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
+        assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?")
+                .param(quoteId).query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void ownerSeesBookingOnlyAfterCapture() throws Exception {
+        assertThat(authorizePayment().status()).isEqualTo("CAPTURE_PENDING");
+        ownerBookings("test-owner").andExpect(status().isOk()).andExpect(content().json("[]"));
+
+        checkout.captureAuthorizedPayments();
+
+        ownerBookings("test-owner")
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        [{"checkIn":"%s","checkOut":"%s","currency":"PLN","totalGrosz":50000}]
+                        """.formatted(checkIn, checkIn.plusDays(2)), JsonCompareMode.STRICT));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void anotherOwnerCannotSeeBooking() throws Exception {
+        authorizePayment();
+        checkout.captureAuthorizedPayments();
+
+        ownerBookings("other-owner").andExpect(status().isNotFound());
+    }
+
+    private DemoCheckout.Booking authorizePayment() {
+        holds.accept(renter, quoteId);
+        return checkout.pay(renter, quoteId, APPROVE);
+    }
+
+    private ResultActions ownerBookings(String username) throws Exception {
+        return mvc.perform(get("/api/owner/listings/{id}/bookings", listingId).with(user(username).roles("OWNER")));
+    }
+}
