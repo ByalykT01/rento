@@ -1,0 +1,102 @@
+package pl.rento.discovery;
+
+import java.time.LocalDate;
+import java.util.UUID;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.testng.AbstractTransactionalTestNGSpringContextTests;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.testng.annotations.Test;
+
+import pl.rento.testing.ListingFixture;
+import pl.rento.testing.PostgisIntegration;
+
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@PostgisIntegration
+public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpringContextTests {
+    @Autowired JdbcClient jdbc;
+    @Autowired MockMvc mvc;
+
+    @Test(groups = {"integration", "regression"})
+    public void searchReturnsOnlyPublishedListingsInViewport() throws Exception {
+        UUID studio = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
+        UUID draft = new ListingFixture("Warsaw draft", 21.02, 52.22, 25_000).insert(jdbc, "DRAFT");
+        UUID outside = new ListingFixture("Krakow apartment", 19.94, 50.06, 25_000).insert(jdbc, "PUBLISHED");
+
+        mvc.perform(warsawSearch())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.listings[*].id", hasItem(studio.toString())))
+                .andExpect(jsonPath("$.listings[*].id", not(hasItem(draft.toString()))))
+                .andExpect(jsonPath("$.listings[*].id", not(hasItem(outside.toString()))));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void dateSearchExcludesOverlapAndAllowsCheckInAtCheckout() throws Exception {
+        UUID studio = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
+        LocalDate blockedFrom = LocalDate.of(2035, 6, 10);
+        LocalDate blockedUntil = LocalDate.of(2035, 6, 13);
+        jdbc.sql("INSERT INTO unit_calendar (id, unit_id, check_in, check_out) VALUES (?, ?, ?, ?)")
+                .params(UUID.randomUUID(), studio, blockedFrom, blockedUntil).update();
+
+        mvc.perform(warsawSearch().param("checkIn", "2035-06-12").param("checkOut", "2035-06-14"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.listings[*].id", not(hasItem(studio.toString()))));
+
+        mvc.perform(warsawSearch().param("checkIn", "2035-06-13").param("checkOut", "2035-06-14"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.listings[*].id", hasItem(studio.toString())));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void searchRejectsReversedViewport() throws Exception {
+        mvc.perform(get("/api/listings").param("west", "22").param("east", "20")
+                        .param("south", "52").param("north", "53"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Invalid viewport bounds"));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void dateSearchRequiresBothDates() throws Exception {
+        mvc.perform(warsawSearch().param("checkIn", "2035-06-12"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Provide check-in and checkout in ascending order"));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void stayEstimateReturnsNightsAndTotalInGrosz() throws Exception {
+        UUID studio = ListingFixture.warsawStudio(25_001).insert(jdbc, "PUBLISHED");
+
+        mvc.perform(get("/api/listings/{id}/stay-estimate", studio)
+                        .param("checkIn", "2035-06-10").param("checkOut", "2035-06-13"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.currency").value("PLN"))
+                .andExpect(jsonPath("$.nights").value(3))
+                .andExpect(jsonPath("$.nightlyRateGrosz").value(25_001))
+                .andExpect(jsonPath("$.totalGrosz").value(75_003));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void publishedListingWithoutRateHasNoEstimate() throws Exception {
+        UUID studio = ListingFixture.warsawStudio(null).insert(jdbc, "PUBLISHED");
+
+        mvc.perform(get("/api/listings/{id}", studio)).andExpect(status().isOk());
+        mvc.perform(get("/api/listings/{id}/stay-estimate", studio)
+                        .param("checkIn", "2035-06-10").param("checkOut", "2035-06-13"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value("Nightly rate unavailable"));
+    }
+
+    private MockHttpServletRequestBuilder warsawSearch() {
+        return get("/api/listings").param("west", "20.9").param("east", "21.2")
+                .param("south", "52.1").param("north", "52.4");
+    }
+}
