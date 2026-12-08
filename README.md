@@ -39,3 +39,5 @@ For API changes, agree on the domain rule and its examples first. Then update th
 ## License
 
 Source code is [MIT licensed](LICENSE). The original README and demo privacy notice prose, and the fictional listing data, are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit Taras Byalyk, link to the license, and indicate changes when sharing.
+
+The bundled Warsaw map data is available under the ODbL. [Map data and attribution](web/public/maps/README.md)

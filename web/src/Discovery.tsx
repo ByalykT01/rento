@@ -4,7 +4,8 @@ import { DatePickerInput } from '@mantine/dates'
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
-import { Map, Marker } from 'maplibre-gl'
+import { Map, Marker, NavigationControl } from 'maplibre-gl'
+import { warsawMapStyle } from './warsawMapStyle'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './discovery.css'
 import type { components, operations } from './api.generated'
@@ -47,11 +48,7 @@ export function Discovery() {
         maxBounds: [13.5, 48.5, 24.5, 55.5],
         dragRotate: false,
         pitchWithRotate: false,
-        style: {
-          version: 8,
-          sources: {},
-          layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#e7eef4' } }],
-        },
+        style: warsawMapStyle,
       })
     } catch {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- MapLibre initialization can fail after mounting.
@@ -59,6 +56,7 @@ export function Discovery() {
       return
     }
 
+    instance.addControl(new NavigationControl({ showCompass: false }))
     map.current = instance
     const updateViewport = () => {
       const bounds = instance.getBounds()
@@ -130,6 +128,7 @@ export function Discovery() {
       <div className="discovery-map" ref={container} aria-label="Rental map" hidden={mapUnavailable} />
       <div aria-live="polite">
         <h2>Rentals in this area</h2>
+        {!mapUnavailable && <p>Map detail is limited to parts of Warsaw.</p>}
         {mapUnavailable && <p>The map is unavailable. Showing rentals in the initial area.</p>}
         {search.isPending && <p>Finding rentals…</p>}
         {search.isError && <Alert color="red">Rentals could not be loaded.</Alert>}
