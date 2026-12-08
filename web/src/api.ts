@@ -35,6 +35,8 @@ export const api = {
   bookings: (signal: AbortSignal) => http.get<Schema['Booking'][]>('/api/renter/bookings', { signal }),
   payBooking: (id: string, payment: Schema['DemoPayment'], session: Schema['Session']) =>
     http.put<Schema['Booking']>(booking(id), payment, csrf(session)),
+  bookingLocation: (id: string, signal: AbortSignal) =>
+    http.get<Schema['PrivateLocation']>(`${booking(id)}/location`, { signal }),
   cancelBooking: (id: string, session: Schema['Session']) =>
     http.put<Schema['Booking']>(`${booking(id)}/cancellation`, undefined, csrf(session)),
   ownerSession: (signal: AbortSignal) => http.get<Schema['Session']>('/api/owner/session', { signal }),

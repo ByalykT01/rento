@@ -42,6 +42,12 @@ class OwnerListing {
     @Column(name = "public_location", columnDefinition = "geometry(Point, 4326)")
     private Point publicLocation;
 
+    @Column(name = "private_address")
+    private String privateAddress;
+
+    @Column(name = "exact_location", columnDefinition = "geometry(Point, 4326)")
+    private Point exactLocation;
+
     @OneToOne(mappedBy = "listing", fetch = FetchType.LAZY, optional = false, cascade = CascadeType.PERSIST)
     private ListingUnit unit;
 
@@ -60,6 +66,11 @@ class OwnerListing {
         this.publicLocation = publicLocation;
     }
 
+    void replacePrivateLocation(String address, Point location) {
+        this.privateAddress = address;
+        this.exactLocation = location;
+    }
+
     void setPublished(boolean published) {
         this.status = published ? Status.PUBLISHED : Status.DRAFT;
     }
@@ -70,5 +81,7 @@ class OwnerListing {
     Integer getMaxGuests() { return maxGuests; }
     Status getStatus() { return status; }
     Point getPublicLocation() { return publicLocation; }
+    String getPrivateAddress() { return privateAddress; }
+    Point getExactLocation() { return exactLocation; }
     ListingUnit getUnit() { return unit; }
 }

@@ -134,6 +134,26 @@ public class BookingCancellationPostgisTest extends AbstractTransactionalTestNGS
                 .andExpect(jsonPath("$[0].cancellable").value(false));
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void exactLocationIsHiddenFromUnrelatedRentersAndAfterCheckout() throws Exception {
+        jdbc.sql("""
+                UPDATE listings SET private_address = 'Fictional 9, Warsaw',
+                    exact_location = ST_SetSRID(ST_MakePoint(21.013, 52.249), 4326) WHERE id = ?
+                """).param(listingId).update();
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Warsaw"));
+        UUID bookingId = confirmBooking(RENTER, new StayDates(today.plusDays(2), today.plusDays(4)));
+        String path = "/api/renter/bookings/{id}/location";
+
+        mvc.perform(get(path, bookingId).with(user(OTHER_RENTER).roles("RENTER")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(path, bookingId).with(user(RENTER).roles("RENTER")))
+                .andExpect(status().isOk());
+
+        UUID completedId = confirmBooking(RENTER, new StayDates(today.minusDays(2), today));
+        mvc.perform(get(path, completedId).with(user(RENTER).roles("RENTER")))
+                .andExpect(status().isNotFound());
+    }
+
     private UUID confirmBooking(String username, StayDates dates) {
         UUID quoteId = authorizeBooking(username, dates);
         checkout.captureAuthorizedPayments();

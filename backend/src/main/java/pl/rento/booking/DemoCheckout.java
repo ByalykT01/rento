@@ -8,7 +8,9 @@ import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,6 +50,20 @@ class DemoCheckout {
     List<Booking> list(Principal renter) {
         return jdbc.sql(SELECT_BOOKING + " AND h.booking_status <> 'HELD' ORDER BY h.check_in, h.quote_id")
                 .param(renter.getName()).query(Booking.class).list();
+    }
+
+    @GetMapping("/{id}/location")
+    ResponseEntity<BookingLocation> location(Principal renter, @PathVariable UUID id) {
+        var location = jdbc.sql("""
+                SELECT l.private_address AS address, ST_X(l.exact_location) AS longitude,
+                       ST_Y(l.exact_location) AS latitude
+                FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
+                WHERE h.quote_id = ? AND h.renter = ? AND h.booking_status = 'CONFIRMED'
+                  AND h.check_out > ? AND l.private_address IS NOT NULL
+                """).params(id, renter.getName(), LocalDate.now(BOOKING_ZONE))
+                .query(BookingLocation.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking location unavailable"));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(location);
     }
 
     @PutMapping("/{id}")
@@ -114,6 +130,7 @@ class DemoCheckout {
     enum Outcome { APPROVE, DECLINE }
     enum BookingStatus { HELD, CAPTURE_PENDING, CONFIRMED, CANCELLED }
     record Payment(Outcome outcome) {}
+    record BookingLocation(String address, double longitude, double latitude) {}
     record Booking(UUID id, String title, LocalDate checkIn, LocalDate checkOut, String currency,
                    long totalGrosz, BookingStatus status) {
         public boolean isCancellable() {

@@ -61,7 +61,7 @@ class OwnerListingsService {
     }
 
     record Draft(String title, String description, Integer maxGuests, Double longitude, Double latitude,
-                 BigDecimal nightlyRatePln) {
+                 BigDecimal nightlyRatePln, PrivateLocation privateLocation) {
         Draft validated() {
             String trimmedTitle = title == null ? "" : title.strip();
             String trimmedDescription = description == null ? null : description.strip();
@@ -71,16 +71,23 @@ class OwnerListingsService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid listing details");
             }
             if ((longitude != null || latitude != null)
-                    && !(longitude != null && latitude != null && longitude >= -180 && longitude <= 180
-                         && latitude >= -90 && latitude <= 90)) {
+                    && !coordinatesValid(longitude, latitude)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid public location");
             }
-            return new Draft(trimmedTitle, trimmedDescription, maxGuests, longitude, latitude, nightlyRatePln);
+            return new Draft(trimmedTitle, trimmedDescription, maxGuests, longitude, latitude, nightlyRatePln,
+                    privateLocation == null ? null : privateLocation.validated());
         }
 
         void applyTo(OwnerListing listing) {
             Integer rate = nightlyRateGrosz();
-            Point location = longitude == null ? null : WGS84.createPoint(new Coordinate(longitude, latitude));
+            if (privateLocation != null) {
+                listing.replacePrivateLocation(privateLocation.address(), privateLocation.longitude() == null
+                        ? null : point(privateLocation.longitude(), privateLocation.latitude()));
+            }
+            Point exact = listing.getExactLocation();
+            Point location = exact == null
+                    ? (longitude == null ? null : point(longitude, latitude))
+                    : point(cellCenter(exact.getX(), 180), cellCenter(exact.getY(), 90));
             listing.replaceDetails(title, description, maxGuests, location);
             listing.getUnit().setNightlyRateGrosz(rate);
         }
@@ -101,14 +108,41 @@ class OwnerListingsService {
         }
     }
 
+    record PrivateLocation(String address, Double longitude, Double latitude) {
+        PrivateLocation validated() {
+            if (address == null && longitude == null && latitude == null) return this;
+            if (address == null || address.isBlank() || address.strip().length() > 300
+                    || !coordinatesValid(longitude, latitude)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a private address and both exact coordinates");
+            }
+            return new PrivateLocation(address.strip(), longitude, latitude);
+        }
+    }
+
+    private static Point point(double longitude, double latitude) {
+        return WGS84.createPoint(new Coordinate(longitude, latitude));
+    }
+
+    private static boolean coordinatesValid(Double longitude, Double latitude) {
+        return longitude != null && latitude != null && longitude >= -180 && longitude <= 180
+                && latitude >= -90 && latitude <= 90;
+    }
+
+    // Publish the center of the containing 0.005-degree cell.
+    private static double cellCenter(double coordinate, int limit) {
+        return (Math.min(Math.floor(coordinate * 200), limit * 200 - 1) + 0.5) / 200;
+    }
+
     record Listing(UUID id, String title, String description, Integer maxGuests, OwnerListing.Status status,
-                   Double longitude, Double latitude, BigDecimal nightlyRatePln) {
+                   Double longitude, Double latitude, BigDecimal nightlyRatePln, PrivateLocation privateLocation) {
         static Listing from(OwnerListing listing) {
             Point location = listing.getPublicLocation();
+            Point exact = listing.getExactLocation();
             Integer rate = listing.getUnit().getNightlyRateGrosz();
             return new Listing(listing.getId(), listing.getTitle(), listing.getDescription(), listing.getMaxGuests(),
                     listing.getStatus(), location == null ? null : location.getX(),
-                    location == null ? null : location.getY(), rate == null ? null : BigDecimal.valueOf(rate, 2));
+                    location == null ? null : location.getY(), rate == null ? null : BigDecimal.valueOf(rate, 2),
+                    exact == null ? null : new PrivateLocation(listing.getPrivateAddress(), exact.getX(), exact.getY()));
         }
     }
 }

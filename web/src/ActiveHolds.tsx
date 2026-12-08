@@ -1,5 +1,6 @@
 import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
@@ -100,10 +101,39 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
     {!!bookings.data?.length && <section aria-live="polite"><h2>Your bookings</h2><ul>{bookings.data.map(booking => (
       <li key={booking.id}>
         {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {bookingLabels[booking.status]}
+        {booking.status === 'CONFIRMED' && <BookingLocation key={booking.id} id={booking.id} username={username} />}
         {booking.cancellable && <>{' '}<Button type="button" variant="subtle" color="red" disabled={cancellation.isPending}
           aria-label={`Cancel booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}`}
           onClick={() => cancelBooking(booking)}>Cancel booking</Button></>}
       </li>
     ))}</ul></section>}
+  </>
+}
+
+
+function BookingLocation({ id, username }: { id: string; username: string }) {
+  const [visible, setVisible] = useState(false)
+  const location = useQuery({
+    queryKey: ['booking-location', username, id],
+    enabled: visible,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await api.bookingLocation(id, signal)
+      if (response.status === 404) return null
+      if (!isSuccess(response.status)) throw new Error('Could not load the booking location.')
+      return response.data
+    },
+  })
+  return <>
+    {' '}<Button type="button" variant="subtle" aria-expanded={visible} onClick={() => setVisible(!visible)}>
+      {visible ? 'Hide address' : 'Show address'}
+    </Button>
+    {visible && <div aria-live="polite">
+      {location.isFetching ? <p>Loading address…</p>
+        : location.isError ? <Alert color="red">{location.error.message}</Alert>
+          : location.data ? <p>{location.data.address} · {location.data.latitude}, {location.data.longitude}</p>
+            : <p>No private address is available for this stay.</p>}
+    </div>}
   </>
 }

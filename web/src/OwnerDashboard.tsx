@@ -42,6 +42,7 @@ export function OwnerDashboard() {
 function OwnedListings({ session }: { session: Session }) {
   const client = useQueryClient()
   const [calendarId, setCalendarId] = useState<string | null>(null)
+  const [locationError, setLocationError] = useState(false)
   const [edit, setEdit] = useState<Edit | null>(null)
   const listings = useQuery({
     queryKey: ['owner-listings', session.username],
@@ -80,6 +81,15 @@ function OwnedListings({ session }: { session: Session }) {
       const value = fields.get(field)
       return typeof value === 'string' && value !== '' ? Number(value) : null
     }
+    const address = String(fields.get('privateAddress') ?? '').trim()
+    const exactLongitude = numberOrNull('exactLongitude')
+    const exactLatitude = numberOrNull('exactLatitude')
+    if ((address || exactLongitude !== null || exactLatitude !== null)
+        && (!address || exactLongitude === null || exactLatitude === null)) {
+      setLocationError(true)
+      return
+    }
+    setLocationError(false)
     save.mutate({ edit: {
       id: edit?.id,
       draft: {
@@ -89,6 +99,8 @@ function OwnedListings({ session }: { session: Session }) {
         longitude: numberOrNull('longitude'),
         latitude: numberOrNull('latitude'),
         nightlyRatePln: numberOrNull('nightlyRatePln'),
+        privateLocation: address && exactLongitude !== null && exactLatitude !== null
+          ? { address, longitude: exactLongitude, latitude: exactLatitude } : {},
       },
     } })
   }
@@ -103,14 +115,24 @@ function OwnedListings({ session }: { session: Session }) {
           <Textarea label="Description" name="description" defaultValue={edit.draft.description ?? ''} maxLength={4000} rows={3} />
           <TextInput label="Guest capacity" name="maxGuests" type="number" min={1} max={2147483647} defaultValue={edit.draft.maxGuests ?? ''} />
           <TextInput label="Nightly rate (PLN)" name="nightlyRatePln" type="number" min="0.01" max="21474836.47" step="0.01" defaultValue={edit.draft.nightlyRatePln ?? ''} />
+          <Fieldset legend="Private location">
+            <p>Optional. Confirmed renters can see this until checkout day. Rento uses the exact pin to place an approximate public pin.</p>
+            <TextInput label="Private address" name="privateAddress" maxLength={300}
+              defaultValue={edit.draft.privateLocation?.address ?? ''} />
+            <TextInput label="Exact longitude" name="exactLongitude" type="number" min={-180} max={180} step="any"
+              defaultValue={edit.draft.privateLocation?.longitude ?? ''} />
+            <TextInput label="Exact latitude" name="exactLatitude" type="number" min={-90} max={90} step="any"
+              defaultValue={edit.draft.privateLocation?.latitude ?? ''} />
+            {locationError && <Alert color="red">Enter the private address and both exact coordinates.</Alert>}
+          </Fieldset>
           <Fieldset legend="Public map location">
-            <p>Use an approximate point near the property. These coordinates will appear on the public map.</p>
+            <p>If you skip the private location, enter an approximate point near the property here.</p>
             <TextInput label="Longitude" name="longitude" type="number" min={-180} max={180} step="any" defaultValue={edit.draft.longitude ?? ''} />
             <TextInput label="Latitude" name="latitude" type="number" min={-90} max={90} step="any" defaultValue={edit.draft.latitude ?? ''} />
           </Fieldset>
           <div className="owner-actions">
             <Button type="submit" disabled={save.isPending}>Save draft</Button>
-            <Button type="button" disabled={save.isPending} onClick={() => { save.reset(); setEdit(null) }}>Cancel</Button>
+            <Button type="button" disabled={save.isPending} onClick={() => { save.reset(); setLocationError(false); setEdit(null) }}>Cancel</Button>
           </div>
         </form>
       ) : (
@@ -129,6 +151,10 @@ function OwnedListings({ session }: { session: Session }) {
             <li key={listing.id}>
               <h2>{listing.title}</h2>
               <p>{listing.status === 'DRAFT' ? 'Draft' : 'Published'}</p>
+              {listing.privateLocation && <details>
+                <summary>Private location</summary>
+                <p>{listing.privateLocation.address} · {listing.privateLocation.latitude}, {listing.privateLocation.longitude}</p>
+              </details>}
               <div className="owner-actions">
                 {listing.status === 'DRAFT'
                   ? <Button type="button" disabled={save.isPending || edit !== null} onClick={() => {

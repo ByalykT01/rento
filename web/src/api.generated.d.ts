@@ -200,6 +200,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/renter/bookings/{id}/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the exact location for a confirmed stay
+         * @description Only the renter who booked the stay can read its location before checkout day in Warsaw.
+         */
+        get: operations["getBookingLocation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/renter/bookings/{id}/cancellation": {
         parameters: {
             query?: never;
@@ -440,6 +462,11 @@ export interface components {
             /** @description One PLN is 100 grosz. */
             totalGrosz: number;
         };
+        PrivateLocation: {
+            address: string;
+            longitude: number;
+            latitude: number;
+        };
         ListingDraft: {
             title: string;
             description?: string | null;
@@ -447,12 +474,15 @@ export interface components {
             longitude?: number | null;
             latitude?: number | null;
             nightlyRatePln?: number | null;
+            /** @description Owner only. Omit to preserve the saved location or send an empty object to clear it. A saved exact pin determines the approximate public pin. */
+            privateLocation?: components["schemas"]["PrivateLocation"] | Record<string, never> | null;
         };
         OwnerListing: components["schemas"]["ListingDraft"] & {
             /** Format: uuid */
             id: string;
             /** @enum {unknown} */
             status: "DRAFT" | "PUBLISHED";
+            privateLocation: components["schemas"]["PrivateLocation"] | null;
         };
         Publication: {
             published: boolean;
@@ -958,6 +988,33 @@ export interface operations {
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
             410: components["responses"]["Error410"];
+        };
+    };
+    getBookingLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The private address and exact coordinates */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivateLocation"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
         };
     };
     cancelBooking: {

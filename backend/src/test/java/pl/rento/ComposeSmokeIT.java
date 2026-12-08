@@ -29,6 +29,7 @@ import static io.restassured.http.ContentType.JSON;
 import static java.time.Duration.ofMillis;
 import static java.time.Duration.ofSeconds;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.containsString;
 
@@ -102,8 +103,22 @@ public class ComposeSmokeIT {
     @Test(groups = "smoke")
     public void approvedPaymentConfirmsBooking() {
         var owner = signIn(ownerAccount);
-        String listingId = createDraft(owner, "Checkout smoke listing");
+        var draft = requestAs(owner).contentType(JSON).body(Map.of(
+                        "title", "Checkout smoke listing", "nightlyRatePln", 250, "privateLocation",
+                        Map.of("address", "Fictional 9, Warsaw", "longitude", 21.013, "latitude", 52.249)))
+                .post("/api/owner/listings");
+        assertJsonResponse(draft, "/api/owner/listings", "post", 201);
+        assertThat(draft.jsonPath().getString("privateLocation.address")).isEqualTo("Fictional 9, Warsaw");
+        String listingId = draft.path("id");
         setPublication(owner, listingId, true);
+        var publicResults = request().queryParams(Map.of("west", 21.01, "south", 52.245, "east", 21.02, "north", 52.25))
+                .get("/api/listings").then().statusCode(200).extract().response();
+        var publicPin = publicResults.jsonPath().<Map<String, Object>>getList("listings").stream()
+                .filter(row -> listingId.equals(row.get("id"))).findFirst().orElseThrow();
+        assertThat(publicPin).containsOnlyKeys("id", "title", "longitude", "latitude");
+        assertThat(((Number) publicPin.get("longitude")).doubleValue()).isCloseTo(21.0125, within(0.000002));
+        assertThat(request().get("/api/listings/{id}", listingId).asString())
+                .doesNotContain("privateLocation", "Fictional 9, Warsaw");
         LocalDate checkIn = LocalDate.now().plusDays(14);
         String checkOut = checkIn.plusDays(2).toString();
         var renter = signIn(renterAccount);
@@ -130,6 +145,9 @@ public class ComposeSmokeIT {
         assertJsonResponse(activeHolds, "/api/renter/holds", "get", 200);
         assertThat(activeHolds.jsonPath().getList("quoteId", String.class)).contains(quoteId);
 
+        var locationPath = "/api/renter/bookings/{id}/location";
+        requestAs(renter).get(locationPath, quoteId).then().statusCode(404);
+
         var payment = requestAs(renter).contentType(JSON).body(Map.of("outcome", "APPROVE"))
                 .put("/api/renter/bookings/{id}", quoteId);
         assertJsonResponse(payment, "/api/renter/bookings/{id}", "put", 200);
@@ -147,9 +165,16 @@ public class ComposeSmokeIT {
         assertThat(stays).containsExactly(Map.of(
                 "checkIn", checkIn.toString(), "checkOut", checkOut, "currency", "PLN", "totalGrosz", 50_000));
 
+        var location = requestAs(renter).get(locationPath, quoteId);
+        assertJsonResponse(location, locationPath, "get", 200);
+        assertThat(location.getHeader("Cache-Control")).contains("no-store");
+        assertThat(location.jsonPath().getString("address")).isEqualTo("Fictional 9, Warsaw");
+        assertThat(location.jsonPath().getDouble("longitude")).isCloseTo(21.013, within(0.000002));
+
         var cancelled = requestAs(renter).put("/api/renter/bookings/{id}/cancellation", quoteId);
         assertJsonResponse(cancelled, "/api/renter/bookings/{id}/cancellation", "put", 200);
         assertThat(cancelled.jsonPath().getString("status")).isEqualTo("CANCELLED");
+        requestAs(renter).get(locationPath, quoteId).then().statusCode(404);
     }
 
     @Test(groups = "smoke")
