@@ -27,12 +27,29 @@ jobs:
           cp .env.example .env
           docker compose up -d --build --wait --wait-timeout 90
 
-      - name: Run backend test suite
-        run: JAVA_HOME="$JAVA_HOME_25_X64" mvn -B -ntp -f backend/pom.xml -Psmoke verify
+      - name: Seed discovery listings
+        run: docker compose exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < dev/discovery-listings.sql
+
+      - name: Run regression and smoke tests
+        run: |
+          chrome_binary=$(command -v google-chrome)
+          JAVA_HOME="$JAVA_HOME_25_X64" mvn -B -ntp -f backend/pom.xml -Psmoke \
+            -Dselenide.browserBinary="$chrome_binary" \
+            -Dwebdriver.chrome.driver="$CHROMEWEBDRIVER/chromedriver" verify
 
       - name: Show logs on failure
         if: failure()
         run: docker compose logs --no-color
+
+      - name: Save smoke test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-test-diagnostics
+          path: |
+            backend/target/surefire-reports/
+            backend/target/failsafe-reports/
+            backend/target/selenide/
 
       - name: Remove test stack
         if: always()
