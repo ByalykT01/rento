@@ -1,29 +1,24 @@
-package pl.rento;
+package pl.rento.smoke;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.regex.Pattern;
 
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
-import io.restassured.filter.cookie.CookieFilter;
 import io.restassured.response.Response;
-import io.restassured.specification.RequestSpecification;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
+import pl.rento.smoke.SmokeDeployment.DemoAccount;
+import pl.rento.smoke.SmokeDeployment.Session;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
-import static io.restassured.RestAssured.given;
-import static io.restassured.config.HttpClientConfig.httpClientConfig;
-import static io.restassured.config.RestAssuredConfig.config;
 import static io.restassured.http.ContentType.HTML;
 import static io.restassured.http.ContentType.JSON;
 import static java.time.Duration.ofMillis;
@@ -32,6 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.containsString;
+import static pl.rento.smoke.SmokeDeployment.request;
+import static pl.rento.smoke.SmokeDeployment.requestAs;
 
 public class ComposeSmokeIT {
     private static final Pattern FRONTEND_BUNDLE = Pattern.compile("<script[^>]+src=\"(/assets/[^\"]+\\.js)\"");
@@ -39,24 +36,15 @@ public class ComposeSmokeIT {
     private static final String READ_QUOTE = "/api/stay-quotes/{id}";
     private static final String ACCEPT_QUOTE = "/api/renter/holds/{quoteId}";
 
-    private final String baseUrl = "http://127.0.0.1:" + System.getenv().getOrDefault("RENTO_PORT", "8080");
     private final YAMLMapper yaml = new YAMLMapper();
     private final SchemaRegistry schemas = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
     private JsonNode contract;
-    private DemoAccount ownerAccount;
-    private DemoAccount renterAccount;
+    private SmokeDeployment deployment;
 
     @BeforeClass(alwaysRun = true)
     public void loadDemoSettings() throws IOException {
         contract = yaml.readTree(Path.of("..", "docs", "rento.openapi.yaml").toFile());
-        var demoSettings = new Properties();
-        try (var settings = Files.newBufferedReader(Path.of("..", ".env.example"))) {
-            demoSettings.load(settings);
-        }
-        ownerAccount = new DemoAccount(demoSettings.getProperty("RENTO_OWNER_USERNAME"),
-                demoSettings.getProperty("RENTO_OWNER_PASSWORD"), "/api/owner/session");
-        renterAccount = new DemoAccount(demoSettings.getProperty("RENTO_RENTER_USERNAME"),
-                demoSettings.getProperty("RENTO_RENTER_PASSWORD"), "/api/renter/session");
+        deployment = new SmokeDeployment();
     }
 
     @Test(groups = "smoke")
@@ -82,7 +70,7 @@ public class ComposeSmokeIT {
 
     @Test(groups = "smoke")
     public void publishedListingIsPubliclyVisible() {
-        var owner = signIn(ownerAccount);
+        var owner = signIn(deployment.owner);
         String listingId = createDraft(owner, "Publication smoke listing");
         setPublication(owner, listingId, true);
 
@@ -102,11 +90,8 @@ public class ComposeSmokeIT {
 
     @Test(groups = "smoke")
     public void approvedPaymentConfirmsBooking() {
-        var owner = signIn(ownerAccount);
-        var draft = requestAs(owner).contentType(JSON).body(Map.of(
-                        "title", "Checkout smoke listing", "nightlyRatePln", 250, "privateLocation",
-                        Map.of("address", "Fictional 9, Warsaw", "longitude", 21.013, "latitude", 52.249)))
-                .post("/api/owner/listings");
+        var owner = signIn(deployment.owner);
+        var draft = deployment.createPrivateDraft(owner, "Checkout smoke listing", "Fictional 9, Warsaw");
         assertJsonResponse(draft, "/api/owner/listings", "post", 201);
         assertThat(draft.jsonPath().getString("privateLocation.address")).isEqualTo("Fictional 9, Warsaw");
         String listingId = draft.path("id");
@@ -121,7 +106,7 @@ public class ComposeSmokeIT {
                 .doesNotContain("privateLocation", "Fictional 9, Warsaw");
         LocalDate checkIn = LocalDate.now().plusDays(14);
         String checkOut = checkIn.plusDays(2).toString();
-        var renter = signIn(renterAccount);
+        var renter = signIn(deployment.renter);
         var estimate = request().queryParam("checkIn", checkIn.toString()).queryParam("checkOut", checkOut)
                 .get("/api/listings/{id}/stay-estimate", listingId);
         assertJsonResponse(estimate, "/api/listings/{id}/stay-estimate", "get", 200);
@@ -179,8 +164,8 @@ public class ComposeSmokeIT {
 
     @Test(groups = "smoke")
     public void changedPriceRequiresFreshQuote() {
-        var owner = signIn(ownerAccount);
-        var renter = signIn(renterAccount);
+        var owner = signIn(deployment.owner);
+        var renter = signIn(deployment.renter);
         String listingId = createDraft(owner, "Price change smoke listing");
         setPublication(owner, listingId, true);
         var checkIn = LocalDate.now().plusDays(14);
@@ -203,7 +188,7 @@ public class ComposeSmokeIT {
 
     @Test(groups = "smoke")
     public void ownerCanAddAndRemoveCalendarBlock() {
-        var owner = signIn(ownerAccount);
+        var owner = signIn(deployment.owner);
         var listingId = createDraft(owner, "Calendar smoke listing");
         var path = "/api/owner/listings/{id}/blocks";
         var checkIn = LocalDate.now().plusDays(14);
@@ -252,33 +237,13 @@ public class ComposeSmokeIT {
 
     private void setPublication(Session owner, String listingId, boolean published) {
         var path = "/api/owner/listings/{id}/publication";
-        var response = requestAs(owner).contentType(JSON).body(Map.of("published", published)).put(path, listingId);
+        var response = deployment.setPublication(owner, listingId, published);
         assertJsonResponse(response, path, "put", 200);
     }
 
     private Session signIn(DemoAccount account) {
-        var cookies = new CookieFilter();
-        request().filter(cookies).redirects().follow(false).csrf(baseUrl + "/login")
-                .formParam("username", account.username()).formParam("password", account.password())
-                .when().post("/login").then().statusCode(302);
-
-        var response = request().filter(cookies).accept(JSON).get(account.sessionEndpoint());
-        assertJsonResponse(response, account.sessionEndpoint(), "get", 200);
-        var session = response.jsonPath();
-        assertThat(session.getString("username")).isEqualTo(account.username());
-        return new Session(cookies, session.getString("csrfHeader"), session.getString("csrfToken"));
+        var session = deployment.signIn(account);
+        assertJsonResponse(session.response(), account.sessionEndpoint(), "get", 200);
+        return session;
     }
-
-    private RequestSpecification requestAs(Session session) {
-        return request().filter(session.cookies()).header(session.csrfHeader(), session.csrfToken());
-    }
-
-    private RequestSpecification request() {
-        return given().baseUri(baseUrl).config(config().httpClient(httpClientConfig()
-                .connectTimeout(ofSeconds(10)).readTimeout(ofSeconds(10))));
-    }
-
-    private record DemoAccount(String username, String password, String sessionEndpoint) {}
-
-    private record Session(CookieFilter cookies, String csrfHeader, String csrfToken) {}
 }
