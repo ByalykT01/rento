@@ -5,7 +5,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 
 @Controller
 class ListingPageController {
-    @GetMapping({"/listings/{id}", "/owner"})
+    @GetMapping({"/listings/{id}", "/owner", "/messages"})
     String page() {
         return "forward:/index.html";
     }

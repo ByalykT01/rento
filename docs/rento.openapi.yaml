@@ -468,6 +468,100 @@ paths:
         '401': { $ref: '#/components/responses/Error401' }
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
+  /api/renter/conversations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    put:
+      operationId: openConversation
+      summary: Open or reuse the renter's conversation for a published listing with an owner
+      security:
+        - session: []
+          csrf: []
+      responses:
+        '200':
+          description: The conversation for this listing and renter
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/conversations:
+    get:
+      operationId: readInbox
+      summary: List the caller's conversations and provide a session token for replies
+      security:
+        - session: []
+      responses:
+        '200':
+          description: Only conversations the signed-in owner or renter belongs to
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Inbox' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+  /api/conversations/{id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: readMessages
+      summary: Read the next page of messages as a participant
+      security:
+        - session: []
+      parameters:
+        - name: after
+          in: query
+          description: Last contiguous sequence already received. Omit for the first page.
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Up to 50 messages in ascending conversation sequence
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 50
+                items: { $ref: '#/components/schemas/ConversationMessage' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/conversations/{id}/messages/{clientMessageId}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+      - name: clientMessageId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      operationId: sendMessage
+      summary: Commit a text message or recover the original acknowledgement
+      description: An ID is scoped to the sender and conversation. Reusing it for different text returns a conflict.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 2000, pattern: '\S' }
+      responses:
+        '200':
+          description: A committed message with its stable conversation sequence
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationMessage' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+        '415': { description: Request body must be JSON }
 components:
   parameters:
     id:
@@ -587,14 +681,39 @@ components:
         username: { type: string }
         csrfHeader: { type: string }
         csrfToken: { type: string }
+    Conversation:
+      type: object
+      required: [id, listingId, listingTitle, contact]
+      properties:
+        id: { type: string, format: uuid }
+        listingId: { type: string, format: uuid }
+        listingTitle: { type: string }
+        contact: { type: string, description: Username of the other participant }
+    Inbox:
+      type: object
+      required: [session, conversations]
+      properties:
+        session: { $ref: '#/components/schemas/Session' }
+        conversations:
+          type: array
+          items: { $ref: '#/components/schemas/Conversation' }
+    ConversationMessage:
+      type: object
+      required: [sequence, body, sentAt, own]
+      properties:
+        sequence: { type: integer, format: int64, minimum: 1 }
+        body: { type: string, minLength: 1, maxLength: 2000 }
+        sentAt: { type: string, format: date-time }
+        own: { type: boolean }
     ListingDetails:
       type: object
-      required: [id, title, description, maxGuests]
+      required: [id, title, description, maxGuests, ownerContactAvailable]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
         description: { type: [string, 'null'] }
         maxGuests: { type: [integer, 'null'] }
+        ownerContactAvailable: { type: boolean }
     ListingSearchResult:
       type: object
       required: [listings, truncated]

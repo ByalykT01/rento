@@ -1,8 +1,9 @@
 import { api, isSuccess } from './api'
-import { Alert } from '@mantine/core'
-import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Alert, Button } from '@mantine/core'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { StayEstimate, type StayEstimateProps } from './StayEstimate'
+import { useRenterSession, type RenterSession } from './renterSession'
 
 export function ListingDetails({ id, checkIn, checkOut }: StayEstimateProps) {
   const listing = useQuery({
@@ -26,9 +27,38 @@ export function ListingDetails({ id, checkIn, checkOut }: StayEstimateProps) {
           <h1>{listing.data.title}</h1>
           {listing.data.maxGuests !== null && <p>Guest capacity: {listing.data.maxGuests}</p>}
           {listing.data.description && <p>{listing.data.description}</p>}
+          {listing.data.ownerContactAvailable && <ContactOwner listingId={id} />}
           <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={id} checkIn={checkIn} checkOut={checkOut} />
         </article>
       ) : <h1>Rental unavailable</h1>)}
     </main>
+  )
+}
+
+function ContactOwner({ listingId }: { listingId: string }) {
+  const session = useRenterSession()
+  const navigate = useNavigate()
+  const client = useQueryClient()
+  const open = useMutation({
+    mutationFn: async (renter: RenterSession) => {
+      const response = await api.openConversation(listingId, renter)
+      if (response.status === 401 || response.status === 403) throw new Error('Sign in again to contact the owner.')
+      if (!isSuccess(response.status)) throw new Error('Could not contact the owner for this listing.')
+      return response.data
+    },
+    onSuccess: async conversation => {
+      await client.invalidateQueries({ queryKey: ['inbox'] })
+      await navigate({ to: '/messages', search: { conversation: conversation.id } })
+    },
+  })
+
+  if (session.data === 'signed-out') return <p><a href="/login">Sign in to contact the owner</a></p>
+  const renter = session.data
+  if (!renter) return null
+  return (
+    <>
+      <Button loading={open.isPending} onClick={() => open.mutate(renter)}>Contact owner</Button>
+      {open.isError && <Alert color="red">{open.error.message}</Alert>}
+    </>
   )
 }

@@ -37,6 +37,7 @@ class OwnerSecurity {
         http.authorizeHttpRequests(requests -> requests
                 .requestMatchers("/api/owner/**").hasRole("OWNER")
                 .requestMatchers("/api/renter/**").hasRole("RENTER")
+                .requestMatchers("/api/conversations", "/api/conversations/**").hasAnyRole("OWNER", "RENTER")
                 .anyRequest().permitAll());
         var paths = PathPatternRequestMatcher.withDefaults();
         var api = paths.matcher("/api/**");
@@ -57,7 +58,10 @@ class OwnerSecurity {
                 .defaultAuthenticationEntryPointFor(
                         (request, response, cause) -> writeProblem(resolver, request, response,
                                 localRenter ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
-                        paths.matcher("/api/renter/**")));
+                        paths.matcher("/api/renter/**"))
+                .defaultAuthenticationEntryPointFor(
+                        (request, response, cause) -> writeProblem(resolver, request, response, HttpStatus.UNAUTHORIZED),
+                        paths.matcher("/api/conversations/**")));
         http.requestCache(cache -> cache.disable());
         // Quote requests are anonymous and consume JSON. They use no authority from the owner's session.
         http.csrf(csrf -> csrf.ignoringRequestMatchers(

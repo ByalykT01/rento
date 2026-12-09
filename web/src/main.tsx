@@ -8,6 +8,7 @@ import { ActiveHolds } from './ActiveHolds'
 import { useRenterSession } from './renterSession'
 import { Discovery } from './Discovery'
 import { OwnerDashboard } from './OwnerDashboard'
+import { Messages } from './Messages'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, Link, RouterProvider } from '@tanstack/react-router'
@@ -29,7 +30,7 @@ function Home() {
       <Link to="/owner">Owner dashboard</Link>
       {renter.data === 'signed-out' && <p><a href="/login">Sign in as a renter</a></p>}
       {renter.data && typeof renter.data === 'object' && (
-        <p>Signed in as {renter.data.username} · <a href="/logout">Sign out</a></p>
+        <p>Signed in as {renter.data.username} · <Link to="/messages" search={{}}>Messages</Link> · <a href="/logout">Sign out</a></p>
       )}
       {renter.isError && <Alert color="red">Could not check renter sign-in.</Alert>}
       {renter.data && typeof renter.data === 'object' && <ActiveHolds session={renter.data} />}
@@ -60,7 +61,17 @@ const ownerRoute = createRoute({
   path: '/owner',
   component: OwnerDashboard,
 })
-const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, detailsRoute, ownerRoute]) })
+const messagesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/messages',
+  validateSearch: (search: Record<string, unknown>): { conversation?: string } => ({
+    conversation: typeof search.conversation === 'string' ? search.conversation : undefined,
+  }),
+  component: function MessagesPage() {
+    return <Messages conversationId={messagesRoute.useSearch().conversation} />
+  },
+})
+const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, detailsRoute, ownerRoute, messagesRoute]) })
 const queryClient = new QueryClient()
 const colorSchemeManager: MantineColorSchemeManager = {
   get: defaultColorScheme => defaultColorScheme,

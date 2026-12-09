@@ -5,6 +5,9 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import com.networknt.schema.InputFormat;
@@ -184,6 +187,39 @@ public class ComposeSmokeIT {
 
         var rejected = requestAs(renter).put(ACCEPT_QUOTE, quoteId);
         assertContractResponse(rejected, ACCEPT_QUOTE, "put", 412, "application/problem+json");
+    }
+
+    @Test(groups = "smoke")
+    public void concurrentMessageRetriesAcknowledgeOneStoredMessage() throws Exception {
+        var owner = signIn(deployment.owner);
+        var renter = signIn(deployment.renter);
+        var retryingRenter = signIn(deployment.renter);
+        String listingId = createDraft(owner, "Messaging smoke listing");
+        setPublication(owner, listingId, true);
+
+        var openPath = "/api/renter/conversations/{id}";
+        var opened = requestAs(renter).put(openPath, listingId);
+        assertJsonResponse(opened, openPath, "put", 200);
+        String conversationId = opened.path("id");
+        UUID clientMessageId = UUID.randomUUID();
+        var sendPath = "/api/conversations/{id}/messages/{clientMessageId}";
+        var message = Map.of("body", "Is parking available?");
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = executor.submit(() -> requestAs(renter).contentType(JSON).body(message)
+                    .put(sendPath, conversationId, clientMessageId));
+            var retry = executor.submit(() -> requestAs(retryingRenter).contentType(JSON).body(message)
+                    .put(sendPath, conversationId, clientMessageId));
+            var acknowledged = first.get(15, TimeUnit.SECONDS);
+            var replayed = retry.get(15, TimeUnit.SECONDS);
+            assertJsonResponse(acknowledged, sendPath, "put", 200);
+            assertJsonResponse(replayed, sendPath, "put", 200);
+            assertThat(replayed.jsonPath().getMap("$")).isEqualTo(acknowledged.jsonPath().getMap("$"));
+        }
+
+        var historyPath = "/api/conversations/{id}/messages";
+        var history = requestAs(owner).get(historyPath, conversationId);
+        assertJsonResponse(history, historyPath, "get", 200);
+        assertThat(history.jsonPath().getList("body", String.class)).containsExactly("Is parking available?");
     }
 
     @Test(groups = "smoke")

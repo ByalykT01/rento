@@ -1,0 +1,122 @@
+import { Alert, Button, Textarea } from '@mantine/core'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { useRef, useState, type SubmitEvent } from 'react'
+import { api, isSuccess } from './api'
+import type { components } from './api.generated'
+
+type Session = components['schemas']['Session']
+type Conversation = components['schemas']['Conversation']
+type Message = components['schemas']['ConversationMessage']
+type Inbox = components['schemas']['Inbox']
+type OutgoingMessage = { id: string; body: string }
+
+export function Messages({ conversationId }: { conversationId?: string }) {
+  const inbox = useQuery<Inbox | null>({
+    queryKey: ['inbox'],
+    retry: false,
+    refetchInterval: query => query.state.data === null ? false : 5000,
+    queryFn: async ({ signal }) => {
+      const response = await api.inbox(signal)
+      if (response.status === 401 || response.status === 403) return null
+      if (!isSuccess(response.status)) throw new Error('Could not load your conversations.')
+      return response.data
+    },
+  })
+  const selected = inbox.data?.conversations.find(conversation => conversation.id === conversationId)
+
+  return (
+    <main>
+      <Link to="/">Browse rentals</Link>
+      <h1>Messages</h1>
+      {inbox.isPending && <p role="status">Loading conversations…</p>}
+      {inbox.isError && <Alert color="red">Could not load your conversations.</Alert>}
+      {inbox.data === null && <a href="/login">Sign in to see messages</a>}
+      {inbox.data && <>
+        {inbox.data.conversations.length === 0 && <p>You have no conversations yet.</p>}
+        {inbox.data.conversations.length > 0 && <nav aria-label="Conversations"><ul>
+          {inbox.data.conversations.map(conversation => (
+            <li key={conversation.id}>
+              <Link to="/messages" search={{ conversation: conversation.id }}
+                aria-current={conversation.id === conversationId ? 'page' : undefined}>
+                {conversation.listingTitle} · {conversation.contact}
+              </Link>
+            </li>
+          ))}
+        </ul></nav>}
+        {conversationId && !selected && !inbox.isFetching && <p>Conversation unavailable.</p>}
+        {selected && <Thread key={selected.id} conversation={selected} session={inbox.data.session} />}
+      </>}
+    </main>
+  )
+}
+
+function Thread({ conversation, session }: { conversation: Conversation; session: Session }) {
+  const client = useQueryClient()
+  const key = ['messages', session.username, conversation.id]
+  const [draft, setDraft] = useState('')
+  const attempt = useRef<OutgoingMessage | null>(null)
+  const history = useQuery({
+    queryKey: key,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: 3000,
+    queryFn: async ({ signal }) => {
+      const messages = [...client.getQueryData<Message[]>(key) ?? []]
+      let page: Message[]
+      do {
+        const response = await api.messages(conversation.id, messages.at(-1)?.sequence ?? 0, signal)
+        if (!isSuccess(response.status)) throw new Error('Could not refresh messages.')
+        page = response.data
+        messages.push(...page)
+      } while (page.length === 50)
+      return messages
+    },
+  })
+  const send = useMutation({
+    mutationFn: async (message: OutgoingMessage) => {
+      const response = await api.sendMessage(conversation.id, message.id, { body: message.body }, session)
+        .catch(() => { throw new Error('Could not confirm delivery. Try sending again.') })
+      if (response.status === 401 || response.status === 403) throw new Error('Sign in again to send messages.')
+      if (response.status === 400) throw new Error('Enter a message of 1 to 2000 characters.')
+      if (!isSuccess(response.status)) throw new Error('Could not confirm delivery. Try sending again.')
+    },
+    onSuccess: async () => {
+      setDraft('')
+      attempt.current = null
+      await client.invalidateQueries({ queryKey: key })
+    },
+  })
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!draft.trim() || send.isPending) return
+    const message = attempt.current?.body === draft ? attempt.current : { id: crypto.randomUUID(), body: draft }
+    attempt.current = message
+    send.mutate(message)
+  }
+
+  return (
+    <section>
+      <h2>{conversation.listingTitle} · {conversation.contact}</h2>
+      {history.isPending && <p role="status">Loading messages…</p>}
+      {history.isError && <Alert color="red">Could not refresh messages.</Alert>}
+      {history.data?.length === 0 && <p>No messages yet.</p>}
+      {!!history.data?.length && <ol aria-label="Message history" aria-live="polite">
+        {history.data.map(message => (
+          <li key={message.sequence}>
+            <strong>{message.own ? 'You' : conversation.contact}</strong>{' · '}
+            <time dateTime={message.sentAt}>{new Date(message.sentAt).toLocaleString()}</time>
+            <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.body}</p>
+          </li>
+        ))}
+      </ol>}
+      <form onSubmit={submit}>
+        <Textarea label="Message" value={draft} maxLength={2000}
+          disabled={send.isPending} onChange={event => setDraft(event.currentTarget.value)} />
+        <Button type="submit" disabled={!draft.trim()} loading={send.isPending}>Send message</Button>
+        {send.isError && <Alert color="red">{send.error.message}</Alert>}
+      </form>
+    </section>
+  )
+}

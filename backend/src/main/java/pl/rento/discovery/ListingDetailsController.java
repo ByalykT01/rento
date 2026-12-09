@@ -22,7 +22,7 @@ class ListingDetailsController {
     @GetMapping("/api/listings/{id}")
     ResponseEntity<?> get(@PathVariable UUID id) {
         var details = jdbc.sql("""
-                SELECT id, title, description, max_guests
+                SELECT id, title, description, max_guests, owner_username IS NOT NULL AS owner_contact_available
                 FROM listings WHERE id = :id AND status = 'PUBLISHED'
                 """)
                 .param("id", id)
@@ -38,5 +38,5 @@ class ListingDetailsController {
                 .body(details.get());
     }
 
-    record Details(UUID id, String title, String description, Integer maxGuests) {}
+    record Details(UUID id, String title, String description, Integer maxGuests, boolean ownerContactAvailable) {}
 }

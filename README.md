@@ -1,6 +1,6 @@
 # Rento
 
-A local demo for short-term rentals. Renters can browse a map, book with demo funds, and cancel a stay. Owners can publish listings and manage rates and availability. Built with Spring Boot, React, and PostgreSQL with PostGIS.
+A local demo for short-term rentals. Renters can browse a map, message listing owners, book with demo funds, and cancel a stay. Owners can publish listings, reply to renters, and manage rates and availability. Built with Spring Boot, React, and PostgreSQL with PostGIS.
 
 ## Run locally
 
@@ -13,6 +13,8 @@ docker compose exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER
 ```
 
 Open `http://127.0.0.1:8080`. Find the owner and renter credentials in `.env.example` and use separate browser sessions to try both roles. Use `docker compose down` to stop the demo. [Demo privacy notice](web/public/privacy.html)
+
+To try messaging, publish a listing as the owner. Open it in the renter session and select **Contact owner**. Both participants can reopen the conversation from **Messages**.
 
 ## Development
 

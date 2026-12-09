@@ -107,7 +107,7 @@ function OwnedListings({ session }: { session: Session }) {
 
   return (
     <>
-      <p>Signed in as {session.username} · <a href="/logout">Sign out</a></p>
+      <p>Signed in as {session.username} · <Link to="/messages" search={{}}>Messages</Link> · <a href="/logout">Sign out</a></p>
       {edit ? (
         <form key={edit.id ?? 'new'} onSubmit={submit}>
           <h2>{edit.id ? 'Edit draft' : 'New draft'}</h2>

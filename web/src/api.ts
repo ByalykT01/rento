@@ -17,6 +17,7 @@ function csrf(session: Schema['Session']) {
 const listing = (id: string) => `/api/listings/${encodeURIComponent(id)}`
 const ownerListing = (id: string) => `/api/owner/listings/${encodeURIComponent(id)}`
 const booking = (id: string) => `/api/renter/bookings/${encodeURIComponent(id)}`
+const messages = (id: string) => `/api/conversations/${encodeURIComponent(id)}/messages`
 
 export const api = {
   status: (signal: AbortSignal) => http.get<Schema['Status']>('/api/status', { signal }),
@@ -39,6 +40,14 @@ export const api = {
     http.get<Schema['PrivateLocation']>(`${booking(id)}/location`, { signal }),
   cancelBooking: (id: string, session: Schema['Session']) =>
     http.put<Schema['Booking']>(`${booking(id)}/cancellation`, undefined, csrf(session)),
+  openConversation: (listingId: string, session: Schema['Session']) =>
+    http.put<Schema['Conversation']>(`/api/renter/conversations/${encodeURIComponent(listingId)}`, undefined, csrf(session)),
+  inbox: (signal: AbortSignal) => http.get<Schema['Inbox']>('/api/conversations', { signal }),
+  messages: (id: string, after: number, signal: AbortSignal) =>
+    http.get<Schema['ConversationMessage'][]>(messages(id), { params: { after }, signal }),
+  sendMessage: (id: string, clientMessageId: string,
+    body: operations['sendMessage']['requestBody']['content']['application/json'], session: Schema['Session']) =>
+    http.put<Schema['ConversationMessage']>(`${messages(id)}/${encodeURIComponent(clientMessageId)}`, body, csrf(session)),
   ownerSession: (signal: AbortSignal) => http.get<Schema['Session']>('/api/owner/session', { signal }),
   ownerListings: (signal: AbortSignal) => http.get<Schema['OwnerListing'][]>('/api/owner/listings', { signal }),
   createListing: (draft: Schema['ListingDraft'], session: Schema['Session']) =>
