@@ -12,6 +12,7 @@
   <properties>
     <java.version>25</java.version>
     <rest-assured.version>7.0.0</rest-assured.version>
+    <selenium.version>4.54.0</selenium.version>
   </properties>
   <dependencies>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc</artifactId></dependency>
@@ -34,6 +35,7 @@
       </exclusions>
     </dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-security-test</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.codeborne</groupId><artifactId>selenide</artifactId><version>7.19.3</version><scope>test</scope></dependency>
     <dependency><groupId>org.testng</groupId><artifactId>testng</artifactId><version>7.12.0</version><scope>test</scope></dependency>
     <dependency><groupId>io.rest-assured</groupId><artifactId>rest-assured</artifactId><version>${rest-assured.version}</version><scope>test</scope></dependency>
     <dependency><groupId>io.rest-assured</groupId><artifactId>json-path-gpath</artifactId><version>${rest-assured.version}</version><scope>test</scope></dependency>
@@ -97,7 +99,10 @@
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-failsafe-plugin</artifactId>
-            <configuration><failIfNoTests>true</failIfNoTests></configuration>
+            <configuration>
+              <groups>smoke</groups>
+              <failIfNoTests>true</failIfNoTests>
+            </configuration>
           </plugin>
         </plugins>
       </build>
