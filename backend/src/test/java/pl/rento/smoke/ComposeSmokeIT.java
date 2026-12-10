@@ -1,8 +1,10 @@
 package pl.rento.smoke;
 
 import java.io.BufferedReader;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -238,10 +240,7 @@ public class ComposeSmokeIT {
         setPublication(owner, listing, true);
         String conversation = requestAs(renter).put("/api/renter/conversations/{id}", listing)
                 .then().statusCode(200).extract().path("id");
-        var subscribe = HttpRequest.newBuilder(URI.create(BASE_URL + "/api/conversations/" + conversation + "/events"))
-                .header("Accept", "text/event-stream")
-                .header("Cookie", "JSESSIONID=" + owner.cookies().getCookies().getValue("JSESSIONID"))
-                .timeout(ofSeconds(10)).build();
+        var subscribe = subscribe(owner, conversation);
 
         try (var client = HttpClient.newHttpClient(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var stream = client.send(subscribe, HttpResponse.BodyHandlers.ofInputStream());
@@ -269,6 +268,51 @@ public class ComposeSmokeIT {
                 send.get(10, TimeUnit.SECONDS).then().statusCode(200);
             }
         }
+    }
+
+    @Test(groups = "smoke")
+    public void logoutClosesAnEstablishedConversationStream() throws Exception {
+        var owner = signIn(deployment.owner);
+        var renter = signIn(deployment.renter);
+        String listing = createDraft(owner, "Signed-out messaging smoke listing");
+        setPublication(owner, listing, true);
+        String conversation = requestAs(renter).put("/api/renter/conversations/{id}", listing)
+                .then().statusCode(200).extract().path("id");
+        var subscription = subscribe(owner, conversation);
+
+        try (var client = HttpClient.newHttpClient(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var stream = client.send(subscription, HttpResponse.BodyHandlers.ofInputStream());
+            try (var reader = new BufferedReader(new InputStreamReader(stream.body(), StandardCharsets.UTF_8))) {
+                assertThat(stream.statusCode()).isEqualTo(200);
+                assertThat(executor.submit(reader::readLine).get(5, TimeUnit.SECONDS)).startsWith(":");
+
+                requestAs(owner).redirects().follow(false).post("/logout").then().statusCode(302);
+                requestAs(renter).contentType(JSON).body(Map.of("body", "Sent after sign-out"))
+                        .put("/api/conversations/{id}/messages/{clientMessageId}", conversation, UUID.randomUUID())
+                        .then().statusCode(200);
+                boolean endedWithoutEvents = executor.submit(() -> {
+                    try {
+                        return reader.lines().noneMatch(line -> line.startsWith("event:"));
+                    } catch (UncheckedIOException closed) {
+                        // The client can report abrupt EOF when logout invalidates an open stream.
+                        assertThat(closed).hasRootCauseInstanceOf(EOFException.class);
+                        return true;
+                    }
+                }).get(10, TimeUnit.SECONDS);
+                assertThat(endedWithoutEvents).isTrue();
+                request().header("Cookie", subscription.headers().firstValue("Cookie").orElseThrow())
+                        .get("/api/conversations/{id}/messages", conversation).then().statusCode(401);
+                assertThat(client.send(subscription, HttpResponse.BodyHandlers.discarding()).statusCode())
+                        .isEqualTo(401);
+            }
+        }
+    }
+
+    private HttpRequest subscribe(Session owner, String conversation) {
+        return HttpRequest.newBuilder(URI.create(BASE_URL + "/api/conversations/" + conversation + "/events"))
+                .header("Accept", "text/event-stream")
+                .header("Cookie", "JSESSIONID=" + owner.cookies().getCookies().getValue("JSESSIONID"))
+                .timeout(ofSeconds(10)).build();
     }
 
     @Test(groups = "smoke")

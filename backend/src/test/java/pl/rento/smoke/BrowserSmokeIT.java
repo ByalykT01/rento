@@ -6,11 +6,13 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
 import com.codeborne.selenide.SelenideConfig;
 import com.codeborne.selenide.SelenideDriver;
 import org.openqa.selenium.bidi.module.Network;
 import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.chromium.HasCdp;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
@@ -19,6 +21,7 @@ import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
 import static com.codeborne.selenide.Condition.visible;
+import static com.codeborne.selenide.CollectionCondition.exactTexts;
 import static io.restassured.http.ContentType.JSON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static pl.rento.smoke.SmokeDeployment.BASE_URL;
@@ -95,6 +98,45 @@ public class BrowserSmokeIT {
         history.$("li p").shouldHave(exactText("History entry #2"));
         browser.$$("button").findBy(exactText("Load older messages")).click();
         history.$("li p").shouldHave(exactText("History entry #1"));
+    }
+
+    @Test(groups = "smoke")
+    public void openConversationCatchesUpAcrossPagesAfterReconnect() {
+        var owner = deployment.signIn(deployment.owner);
+        var sender = deployment.signIn(deployment.renter);
+        String listing = deployment.createPrivateDraft(owner, "Reconnect smoke " + UUID.randomUUID(), "Fictional 11, Warsaw")
+                .then().statusCode(201).extract().path("id");
+        deployment.setPublication(owner, listing, true).then().statusCode(200);
+        String conversation = requestAs(sender).put("/api/renter/conversations/{id}", listing)
+                .then().statusCode(200).extract().path("id");
+        var messages = IntStream.rangeClosed(0, 51).mapToObj(index -> "Reconnect entry #" + index).toList();
+        sendMessage(sender, conversation, messages.getFirst());
+
+        renter.signIn(deployment.owner);
+        browser.open("/messages?conversation=" + conversation);
+        var history = browser.$("[aria-label='Message history']").$$("li p");
+        history.shouldHave(exactTexts(messages.getFirst()));
+
+        setBrowserOffline(true);
+        try {
+            assertThat(browser.<Boolean>executeJavaScript("return navigator.onLine")).isFalse();
+            messages.subList(1, messages.size()).forEach(message -> sendMessage(sender, conversation, message));
+        } finally {
+            setBrowserOffline(false);
+        }
+        history.shouldHave(exactTexts(messages.toArray(String[]::new)));
+    }
+
+    private void setBrowserOffline(boolean offline) {
+        var chrome = (HasCdp) browser.getWebDriver();
+        chrome.executeCdpCommand("Network.emulateNetworkConditions", Map.of(
+                "offline", offline, "latency", 0, "downloadThroughput", -1, "uploadThroughput", -1));
+    }
+
+    private void sendMessage(SmokeDeployment.Session sender, String conversation, String body) {
+        requestAs(sender).contentType(JSON).body(Map.of("body", body))
+                .put("/api/conversations/{id}/messages/{clientMessageId}", conversation, UUID.randomUUID())
+                .then().statusCode(200);
     }
 
     @Test(groups = "smoke")

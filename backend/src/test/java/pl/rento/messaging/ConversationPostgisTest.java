@@ -167,6 +167,24 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
                 .andExpect(status().isNotFound());
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void messageLengthUsesUnicodeCodePointsAndRejectsOversizeWithoutConsumingSequence() throws Exception {
+        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        String symbol = Character.toString(0x1F3E0);
+        String maximum = symbol.repeat(2000);
+        UUID messageId = UUID.randomUUID();
+
+        mvc.perform(message(conversation, messageId, maximum + symbol).with(user(RENTER).roles("RENTER")).with(csrf()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(message(conversation, messageId, maximum).with(user(RENTER).roles("RENTER")).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sequence").value(1));
+        mvc.perform(get(HISTORY, conversation).with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].body").value(maximum));
+    }
+
     private String open(UUID listing) throws Exception {
         String response = mvc.perform(put(OPEN, listing).with(user(RENTER).roles("RENTER")).with(csrf()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
