@@ -1,0 +1,196 @@
+package pl.rento.smoke;
+
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import com.codeborne.selenide.SelenideConfig;
+import com.codeborne.selenide.SelenideDriver;
+import com.codeborne.selenide.SelenideElement;
+import org.openqa.selenium.By;
+import org.openqa.selenium.Keys;
+import org.openqa.selenium.bidi.BiDiException;
+import org.openqa.selenium.bidi.module.Network;
+import org.openqa.selenium.bidi.network.AddInterceptParameters;
+import org.openqa.selenium.bidi.network.BytesValue;
+import org.openqa.selenium.bidi.network.Header;
+import org.openqa.selenium.bidi.network.InterceptPhase;
+import org.openqa.selenium.bidi.network.ProvideResponseParameters;
+import org.openqa.selenium.bidi.network.UrlPattern;
+import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.interactions.Actions;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.Test;
+
+import static com.codeborne.selenide.Condition.exactText;
+import static com.codeborne.selenide.Condition.exist;
+import static com.codeborne.selenide.Condition.text;
+import static com.codeborne.selenide.Condition.visible;
+import static java.time.Duration.ofSeconds;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static pl.rento.smoke.SmokeDeployment.BASE_URL;
+
+public class BrowserDiscoverySmokeIT {
+    private static final String RESULTS = "[aria-label='Find a rental'] [aria-live='polite']";
+    private SelenideDriver browser;
+
+    @AfterMethod(alwaysRun = true)
+    public void closeBrowser() {
+        browser.close();
+    }
+
+    @Test(groups = "smoke")
+    public void obsoleteMapSearchCannotReplaceTheLatestPinsOrCards() throws Exception {
+        startBrowser(true);
+        browser.open("/");
+        var zoom = browser.$("button[aria-label='Zoom in']").shouldBe(visible);
+        var discovery = new DiscoveryPage(browser);
+        discovery.pin("Riverside apartment").shouldBe(visible);
+
+        try (var network = new Network(browser.getWebDriver())) {
+            var requests = new LinkedBlockingQueue<String>();
+            network.onBeforeRequestSent(event -> {
+                if (event.isBlocked()) requests.add(event.getRequest().getRequestId());
+            });
+            interceptSearch(network);
+
+            zoom.click();
+            String earlier = requests.poll(5, TimeUnit.SECONDS);
+            assertThat(earlier).isNotNull();
+            zoom.click();
+            await().pollInSameThread().atMost(ofSeconds(5)).until(() -> {
+                String later = requests.poll();
+                return later != null && !later.equals(earlier) && respondToViewport(network, later, "Latest viewport listing");
+            });
+            discovery.pin("Latest viewport listing").shouldBe(visible);
+            resultLink("Latest viewport listing").shouldBe(visible);
+
+            respondToViewport(network, earlier, "Obsolete viewport listing");
+            discovery.pin("Latest viewport listing").shouldBe(visible);
+            resultLink("Latest viewport listing").shouldBe(visible);
+            discovery.pin("Obsolete viewport listing").shouldNot(exist);
+            resultLink("Obsolete viewport listing").shouldNot(exist);
+        }
+    }
+
+    @Test(groups = "smoke")
+    public void searchDistinguishesErrorsFromEmptyAndRecovers() {
+        startBrowser(false);
+        try (var network = new Network(browser.getAndCheckWebDriver())) {
+            var phase = new AtomicInteger(0);
+            network.onBeforeRequestSent(event -> {
+                if (!event.isBlocked()) return;
+                var request = event.getRequest().getRequestId();
+                switch (phase.get()) {
+                    case 0 -> respond(network, request, 503, "{}");
+                    case 1 -> respond(network, request, 200, "{\"listings\":[],\"truncated\":false}");
+                    default -> respond(network, request, 200, result("Available again"));
+                }
+            });
+            interceptSearch(network);
+
+            browser.open("/");
+            browser.$(RESULTS).shouldHave(text("Rentals could not be loaded."));
+            phase.set(1);
+            browser.refresh();
+            browser.$(RESULTS).shouldHave(text("No rentals in this area."))
+                    .shouldNotHave(text("Rentals could not be loaded."));
+            phase.set(2);
+            browser.refresh();
+            resultLink("Available again").shouldBe(visible);
+        }
+    }
+
+    @Test(groups = "smoke")
+    public void narrowViewportSupportsKeyboardBookingWithoutTheMap() throws Exception {
+        startBrowser(false);
+        var deployment = new SmokeDeployment();
+        var owner = deployment.signIn(deployment.owner);
+        String title = "Keyboard booking " + UUID.randomUUID();
+        String listing = deployment.createPrivateDraft(owner, title, "Fictional 11, Warsaw")
+                .then().statusCode(201).extract().path("id");
+        deployment.setPublication(owner, listing, true).then().statusCode(200);
+        var renter = new RenterPages(browser);
+        renter.signIn(deployment.renter);
+        browser.open("/");
+        browser.$(RESULTS).shouldHave(text("The map is unavailable."));
+        var link = resultLink(title).shouldBe(visible).toWebElement();
+        var keyboard = new Actions(browser.getWebDriver());
+        for (int tabs = 0; tabs < 30 && !browser.switchTo().activeElement().equals(link); tabs++) {
+            keyboard.sendKeys(Keys.TAB).perform();
+        }
+        assertThat(browser.switchTo().activeElement()).isEqualTo(link);
+        assertThat(browser.<Boolean>executeJavaScript("return arguments[0].matches(':focus-visible')", link)).isTrue();
+        keyboard.sendKeys(Keys.ENTER).perform();
+        renter.listingHeading().shouldHave(exactText(title));
+
+        LocalDate today = LocalDate.now();
+        chooseDate("Check-in", today, today.plusDays(1));
+        chooseDate("Checkout", today, today.plusDays(2));
+        browser.$$("button").findBy(exactText("Estimate stay")).sendKeys(Keys.ENTER);
+        renter.quoteButton().shouldBe(visible).sendKeys(Keys.ENTER);
+        renter.holdButton().shouldBe(visible).sendKeys(Keys.ENTER);
+        browser.$("body").shouldHave(text("Your dates are held"));
+        browser.open("/");
+        renter.payButton("/listings/" + listing).shouldBe(visible).sendKeys(Keys.ENTER);
+        renter.booking(title).row().shouldHave(text("Confirmed"));
+    }
+
+    private void chooseDate(String label, LocalDate today, LocalDate date) {
+        String input = browser.$$("label").findBy(text(label)).getAttribute("for");
+        browser.$(By.id(input)).sendKeys(Keys.ENTER);
+        if (!YearMonth.from(today).equals(YearMonth.from(date))) {
+            browser.$("button[aria-label='Next month']").shouldBe(visible).sendKeys(Keys.ENTER);
+        }
+        String day = date.format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH));
+        browser.$("button[aria-label='" + day + "']:not([data-outside])").shouldBe(visible).sendKeys(Keys.ENTER);
+    }
+
+    private void startBrowser(boolean mapAvailable) {
+        var chrome = new ChromeOptions().enableBiDi();
+        chrome.addArguments(mapAvailable ? "--enable-unsafe-swiftshader" : "--disable-webgl");
+        browser = new SelenideDriver(new SelenideConfig()
+                .baseUrl(BASE_URL).browser("chrome").headless(true)
+                .browserSize(mapAvailable ? "1440x1000" : "390x844").timeout(15_000)
+                .reportsFolder("target/selenide").browserCapabilities(chrome));
+    }
+
+    private SelenideElement resultLink(String title) {
+        return browser.$(RESULTS).$$("a").findBy(exactText(title));
+    }
+
+    private void interceptSearch(Network network) {
+        network.addIntercept(new AddInterceptParameters(InterceptPhase.BEFORE_REQUEST_SENT)
+                .urlPattern(new UrlPattern().pathname("/api/listings")));
+    }
+
+    private void respond(Network network, String request, int status, String body) {
+        network.provideResponse(new ProvideResponseParameters(request).statusCode(status)
+                .headers(List.of(new Header("Content-Type", new BytesValue(BytesValue.Type.STRING, "application/json"))))
+                .body(new BytesValue(BytesValue.Type.STRING, body)));
+    }
+
+    private boolean respondToViewport(Network network, String request, String title) {
+        try {
+            respond(network, request, 200, result(title));
+            return true;
+        } catch (BiDiException aborted) {
+            assertThat(aborted.getMessage()).containsIgnoringCase("no such request");
+            return false;
+        }
+    }
+
+    private String result(String title) {
+        return """
+                {"listings":[{"id":"00000000-0000-0000-0000-000000000001","title":"%s",
+                              "longitude":21.025,"latitude":52.23}],"truncated":false}
+                """.formatted(title);
+    }
+}

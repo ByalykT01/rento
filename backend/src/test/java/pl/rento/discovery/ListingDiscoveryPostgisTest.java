@@ -95,6 +95,38 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
                 .andExpect(jsonPath("$.detail").value("Nightly rate unavailable"));
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void searchIncludesViewportEdgeAndExcludesPointsJustOutside() throws Exception {
+        UUID inside = new ListingFixture("Inside", 21.199999, 52.249, 25_000).insert(jdbc, "PUBLISHED");
+        UUID edge = new ListingFixture("On the edge", 21.2, 52.249, 25_000).insert(jdbc, "PUBLISHED");
+        UUID outside = new ListingFixture("Outside", 21.200001, 52.249, 25_000).insert(jdbc, "PUBLISHED");
+
+        mvc.perform(warsawSearch())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.listings[*].id", hasItem(inside.toString())))
+                .andExpect(jsonPath("$.listings[*].id", hasItem(edge.toString())))
+                .andExpect(jsonPath("$.listings[*].id", not(hasItem(outside.toString()))));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void denseViewportSignalsTruncationOnlyAboveTheResultLimit() throws Exception {
+        var fixture = ListingFixture.warsawStudio(25_000);
+        for (int i = 0; i < 100; i++) {
+            fixture.insert(jdbc, "PUBLISHED");
+        }
+
+        mvc.perform(warsawSearch())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.listings.length()").value(100))
+                .andExpect(jsonPath("$.truncated").value(false));
+
+        fixture.insert(jdbc, "PUBLISHED");
+        mvc.perform(warsawSearch())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.listings.length()").value(100))
+                .andExpect(jsonPath("$.truncated").value(true));
+    }
+
     private MockHttpServletRequestBuilder warsawSearch() {
         return get("/api/listings").param("west", "20.9").param("east", "21.2")
                 .param("south", "52.1").param("north", "52.4");
