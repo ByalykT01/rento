@@ -110,18 +110,21 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
 
     @Test(groups = {"integration", "regression"})
     public void denseViewportSignalsTruncationOnlyAboveTheResultLimit() throws Exception {
-        var fixture = ListingFixture.warsawStudio(25_000);
+        var fixture = new ListingFixture("Dense viewport studio", 21.05, 52.26, 25_000);
+        // Keep the viewport clear of the demo listings seeded before CI runs.
+        var search = get("/api/listings").param("west", "21.049").param("east", "21.051")
+                .param("south", "52.259").param("north", "52.261");
         for (int i = 0; i < 100; i++) {
             fixture.insert(jdbc, "PUBLISHED");
         }
 
-        mvc.perform(warsawSearch())
+        mvc.perform(search)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.listings.length()").value(100))
                 .andExpect(jsonPath("$.truncated").value(false));
 
         fixture.insert(jdbc, "PUBLISHED");
-        mvc.perform(warsawSearch())
+        mvc.perform(search)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.listings.length()").value(100))
                 .andExpect(jsonPath("$.truncated").value(true));
