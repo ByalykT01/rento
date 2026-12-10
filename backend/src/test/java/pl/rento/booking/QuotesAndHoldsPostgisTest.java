@@ -138,4 +138,16 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
         assertThat(repeatedHold).isEqualTo(firstHold);
         assertThat(holds.active(renter)).filteredOn(hold -> hold.quoteId().equals(quoteId)).hasSize(1);
     }
+
+    @Test(groups = {"integration", "regression"})
+    public void quoteCannotClaimInventoryAfterListingIsUnpublished() throws Exception {
+        jdbc.sql("UPDATE listings SET status = 'DRAFT' WHERE id = ?").param(listingId).update();
+
+        mvc.perform(put(HOLD_ENDPOINT, quoteId).with(user(RENTER).roles("RENTER")).with(csrf()))
+                .andExpect(status().isNotFound());
+
+        assertThat(holds.active(() -> RENTER)).extracting(ReservationHolds.Hold::quoteId).doesNotContain(quoteId);
+        assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE unit_id = ?")
+                .param(listingId).query(Long.class).single()).isZero();
+    }
 }
