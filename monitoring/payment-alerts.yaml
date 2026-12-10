@@ -1,0 +1,11 @@
+groups:
+  - name: rento-payments
+    rules:
+      - alert: RentoPaymentConfirmationStalled
+        expr: rento_payment_pending_oldest_seconds > 60
+        annotations:
+          summary: A demo payment has waited over 60 seconds for confirmation.
+      - alert: RentoPendingPaymentMissingTimestamp
+        expr: rento_payment_pending_missing_timestamps > 0
+        annotations:
+          summary: A pending demo payment has no acceptance timestamp.

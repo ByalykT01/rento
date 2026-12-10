@@ -1,0 +1,22 @@
+package pl.rento.booking;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+@Profile("local-renter")
+@ConditionalOnProperty(name = "rento.demo.capture.enabled", havingValue = "true", matchIfMissing = true)
+class DemoCaptureWorker {
+    private final DemoCheckout checkout;
+
+    DemoCaptureWorker(DemoCheckout checkout) {
+        this.checkout = checkout;
+    }
+
+    @Scheduled(fixedDelay = 1000)
+    void capture() {
+        checkout.captureAuthorizedPayments();
+    }
+}

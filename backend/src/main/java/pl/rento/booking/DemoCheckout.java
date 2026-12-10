@@ -12,7 +12,6 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -108,7 +107,6 @@ class DemoCheckout {
     }
 
     // Local simulator: each authorized payment captures successfully, including after an app restart.
-    @Scheduled(fixedDelay = 1000)
     @Transactional
     public void captureAuthorizedPayments() {
         jdbc.sql("""

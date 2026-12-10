@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.testng.AbstractTransactionalTestNGSpringContextTests;
@@ -40,6 +41,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
     @Autowired ReservationHolds holds;
     @Autowired DemoCheckout checkout;
     @Autowired MockMvc mvc;
+    @Autowired PrometheusMeterRegistry metrics;
 
     private UUID listingId;
     private UUID quoteId;
@@ -137,6 +139,34 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
         assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
         assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?")
                 .param(quoteId).query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void pendingPaymentMetricsReportStalledAndLegacyPaymentsUntilCapture() {
+        var oldest = metrics.get("rento.payment.pending.oldest").gauge();
+        var missing = metrics.get("rento.payment.pending.missing.timestamps").gauge();
+        assertThat(oldest.value()).isZero();
+        assertThat(missing.value()).isZero();
+
+        authorizePayment();
+        var newer = quotes.issue(listingId, new StayDates(checkIn.plusDays(2), checkIn.plusDays(4)));
+        holds.accept(renter, newer.id());
+        checkout.pay(renter, newer.id(), APPROVE);
+        jdbc.sql("""
+                UPDATE reservation_holds SET payment_accepted_at = statement_timestamp() - interval '90 seconds'
+                WHERE quote_id = ?
+                """).param(quoteId).update();
+        assertThat(oldest.value()).isGreaterThanOrEqualTo(90);
+        assertThat(metrics.scrape()).contains("rento_payment_pending_oldest_seconds ");
+
+        jdbc.sql("UPDATE reservation_holds SET payment_accepted_at = NULL WHERE quote_id = ?")
+                .param(newer.id()).update();
+        assertThat(missing.value()).isEqualTo(1);
+        assertThat(metrics.scrape()).contains("rento_payment_pending_missing_timestamps 1.0");
+
+        checkout.captureAuthorizedPayments();
+        assertThat(oldest.value()).isZero();
+        assertThat(missing.value()).isZero();
     }
 
     @Test(groups = {"integration", "regression"})

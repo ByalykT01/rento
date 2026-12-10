@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+rule_files:
+  - payment-alerts.yaml
+
+scrape_configs:
+  - job_name: rento
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["app:8081"]

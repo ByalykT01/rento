@@ -1,0 +1,15 @@
+services:
+  app:
+    environment:
+      MANAGEMENT_SERVER_PORT: 8081
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: prometheus
+      RENTO_DEMO_CAPTURE_ENABLED: ${RENTO_DEMO_CAPTURE_ENABLED:-true}
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RENTO_PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/payment-alerts.yaml:/etc/prometheus/payment-alerts.yaml:ro
