@@ -99,6 +99,29 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
                 .andExpect(jsonPath("$[*].id", not(hasItem(listingId.toString()))));
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void unrelatedOwnerCannotChangePublication() throws Exception {
+        UUID listingId = createDraft(DRAFT);
+
+        mvc.perform(put("/api/owner/listings/{id}/publication", listingId)
+                        .with(user("other-owner").roles("OWNER")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("""
+                                {"published":true}
+                                """))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/listings/{id}", listingId)).andExpect(status().isNotFound());
+
+        changePublication(listingId, true).andExpect(status().isOk());
+        entities.flush();
+        mvc.perform(put("/api/owner/listings/{id}/publication", listingId)
+                        .with(user("other-owner").roles("OWNER")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("""
+                                {"published":false}
+                                """))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/listings/{id}", listingId)).andExpect(status().isOk());
+    }
+
     private UUID createDraft(String payload) throws Exception {
         String response = mvc.perform(post("/api/owner/listings").with(user(OWNER).roles("OWNER")).with(csrf())
                         .contentType(APPLICATION_JSON).content(payload))
