@@ -1,7 +1,7 @@
 import { Alert, Button, Textarea } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useRef, useState, type SubmitEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react'
 import { api, isSuccess } from './api'
 import type { components } from './api.generated'
 
@@ -54,15 +54,16 @@ export function Messages({ conversationId }: { conversationId?: string }) {
 
 function Thread({ conversation, session }: { conversation: Conversation; session: Session }) {
   const client = useQueryClient()
-  const key = ['messages', session.username, conversation.id]
+  const key = useMemo(() => ['messages', session.username, conversation.id], [session.username, conversation.id])
   const [draft, setDraft] = useState('')
+  const [connected, setConnected] = useState(false)
   const [olderMessages, setOlderMessages] = useState<Message[]>([])
   const attempt = useRef<OutgoingMessage | null>(null)
   const history = useQuery({
     queryKey: key,
     gcTime: 0,
     retry: false,
-    refetchInterval: 3000,
+    refetchInterval: connected ? 30_000 : 3000,
     queryFn: async ({ signal }) => {
       const cached = client.getQueryData<Message[]>(key)
       if (!cached) {
@@ -92,6 +93,23 @@ function Thread({ conversation, session }: { conversation: Conversation; session
     },
     onSuccess: page => setOlderMessages(messages => [...page, ...messages]),
   })
+  useEffect(() => {
+    const stream = new EventSource(api.conversationEventsUrl(conversation.id))
+    const refresh = () => {
+      const filter = { queryKey: key, exact: true }
+      // An in-flight history read may have started before this message committed.
+      void client.cancelQueries(filter).then(() => {
+        if (stream.readyState !== EventSource.CLOSED) return client.invalidateQueries(filter)
+      })
+    }
+    stream.onopen = () => {
+      setConnected(true)
+      refresh()
+    }
+    stream.onerror = () => setConnected(false)
+    stream.addEventListener('messages-changed', refresh)
+    return () => stream.close()
+  }, [client, conversation.id, key])
   const send = useMutation({
     mutationFn: async (message: OutgoingMessage) => {
       const response = await api.sendMessage(conversation.id, message.id, { body: message.body }, session)

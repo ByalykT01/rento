@@ -501,6 +501,28 @@ paths:
               schema: { $ref: '#/components/schemas/Inbox' }
         '401': { $ref: '#/components/responses/Error401' }
         '403': { $ref: '#/components/responses/Error403' }
+  /api/conversations/{id}/events:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: subscribeToConversation
+      summary: Subscribe to change notifications as a conversation participant
+      description: >
+        A messages-changed event is a hint to read messages after the last received
+        sequence. It carries no message content. Fetch missed history on every
+        connection or reconnection. Heartbeat comments keep an idle stream active.
+      security:
+        - session: []
+      responses:
+        '200':
+          description: A stream of conversation change hints for the signed-in participant
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
   /api/conversations/{id}/messages:
     parameters:
       - $ref: '#/components/parameters/id'

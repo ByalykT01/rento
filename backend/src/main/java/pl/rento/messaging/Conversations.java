@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -14,9 +15,11 @@ import org.springframework.web.server.ResponseStatusException;
 class Conversations {
     private static final String MEMBERSHIP = "(c.owner_username = :username OR c.renter_username = :username)";
     private final JdbcClient jdbc;
+    private final ApplicationEventPublisher events;
 
-    Conversations(JdbcClient jdbc) {
+    Conversations(JdbcClient jdbc, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
+        this.events = events;
     }
 
     Conversation open(UUID listingId, String renter) {
@@ -54,7 +57,7 @@ class Conversations {
         if ((after != null && after < 0) || (before != null && before < 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message sequence must be non-negative");
         }
-        requireParticipant(id, username, false);
+        requireParticipant(id, username);
         if (before != null) {
             String range = before == 0 ? "" : "AND sequence < :before";
             var query = jdbc.sql("""
@@ -97,7 +100,7 @@ class Conversations {
             return message;
         }
 
-        return jdbc.sql("""
+        Message message = jdbc.sql("""
                 WITH allocated AS (
                     UPDATE conversations SET last_sequence = last_sequence + 1, updated_at = clock_timestamp()
                     WHERE id = :id RETURNING last_sequence
@@ -108,6 +111,12 @@ class Conversations {
                 """)
                 .param("id", id).param("username", username).param("client", clientMessageId).param("body", body)
                 .query(Message.class).single();
+        events.publishEvent(new MessageStored(id));
+        return message;
+    }
+
+    void requireParticipant(UUID id, String username) {
+        requireParticipant(id, username, false);
     }
 
     private void requireParticipant(UUID id, String username, boolean forSend) {
@@ -122,4 +131,6 @@ class Conversations {
     record Conversation(UUID id, UUID listingId, String listingTitle, String contact) {}
 
     record Message(long sequence, String body, OffsetDateTime sentAt, boolean own) {}
+
+    record MessageStored(UUID conversationId) {}
 }

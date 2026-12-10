@@ -17,7 +17,8 @@ function csrf(session: Schema['Session']) {
 const listing = (id: string) => `/api/listings/${encodeURIComponent(id)}`
 const ownerListing = (id: string) => `/api/owner/listings/${encodeURIComponent(id)}`
 const booking = (id: string) => `/api/renter/bookings/${encodeURIComponent(id)}`
-const messages = (id: string) => `/api/conversations/${encodeURIComponent(id)}/messages`
+const conversation = (id: string) => `/api/conversations/${encodeURIComponent(id)}`
+const messages = (id: string) => `${conversation(id)}/messages`
 
 export const api = {
   status: (signal: AbortSignal) => http.get<Schema['Status']>('/api/status', { signal }),
@@ -43,6 +44,7 @@ export const api = {
   openConversation: (listingId: string, session: Schema['Session']) =>
     http.put<Schema['Conversation']>(`/api/renter/conversations/${encodeURIComponent(listingId)}`, undefined, csrf(session)),
   inbox: (signal: AbortSignal) => http.get<Schema['Inbox']>('/api/conversations', { signal }),
+  conversationEventsUrl: (id: string) => `${conversation(id)}/events`,
   messages: (id: string, params: operations['readMessages']['parameters']['query'], signal?: AbortSignal) =>
     http.get<Schema['ConversationMessage'][]>(messages(id), { params, signal }),
   sendMessage: (id: string, clientMessageId: string,

@@ -1,6 +1,13 @@
 package pl.rento.smoke;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
@@ -30,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.containsString;
+import static pl.rento.smoke.SmokeDeployment.BASE_URL;
 import static pl.rento.smoke.SmokeDeployment.request;
 import static pl.rento.smoke.SmokeDeployment.requestAs;
 
@@ -220,6 +228,47 @@ public class ComposeSmokeIT {
         var history = requestAs(owner).get(historyPath, conversationId);
         assertJsonResponse(history, historyPath, "get", 200);
         assertThat(history.jsonPath().getList("body", String.class)).containsExactly("Is parking available?");
+    }
+
+    @Test(groups = "smoke")
+    public void conversationStreamWakesOwnerToReadCommittedMessage() throws Exception {
+        var owner = signIn(deployment.owner);
+        var renter = signIn(deployment.renter);
+        String listing = createDraft(owner, "Live messaging smoke listing");
+        setPublication(owner, listing, true);
+        String conversation = requestAs(renter).put("/api/renter/conversations/{id}", listing)
+                .then().statusCode(200).extract().path("id");
+        var subscribe = HttpRequest.newBuilder(URI.create(BASE_URL + "/api/conversations/" + conversation + "/events"))
+                .header("Accept", "text/event-stream")
+                .header("Cookie", "JSESSIONID=" + owner.cookies().getCookies().getValue("JSESSIONID"))
+                .timeout(ofSeconds(10)).build();
+
+        try (var client = HttpClient.newHttpClient(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var stream = client.send(subscribe, HttpResponse.BodyHandlers.ofInputStream());
+            try (var reader = new BufferedReader(new InputStreamReader(stream.body(), StandardCharsets.UTF_8))) {
+                assertThat(stream.statusCode()).isEqualTo(200);
+                assertThat(stream.headers().firstValue("Content-Type").orElseThrow()).startsWith("text/event-stream");
+                assertThat(executor.submit(reader::readLine).get(5, TimeUnit.SECONDS)).startsWith(":");
+
+                String body = "Is parking available on site?";
+                var send = executor.submit(() -> requestAs(renter).contentType(JSON).body(Map.of("body", body))
+                        .put("/api/conversations/{id}/messages/{clientMessageId}", conversation, UUID.randomUUID()));
+                String hint = executor.submit(() -> {
+                    for (String line; (line = reader.readLine()) != null;) {
+                        if (line.matches("event: ?messages-changed")) {
+                            return reader.readLine();
+                        }
+                    }
+                    return "";
+                }).get(5, TimeUnit.SECONDS);
+                assertThat(hint).startsWith("data:");
+                assertThat(hint.substring("data:".length()).stripLeading()).isEqualTo("1");
+                var history = requestAs(owner).queryParam("after", 0).get("/api/conversations/{id}/messages", conversation);
+                history.then().statusCode(200);
+                assertThat(history.jsonPath().getList("body", String.class)).containsExactly(body);
+                send.get(10, TimeUnit.SECONDS).then().statusCode(200);
+            }
+        }
     }
 
     @Test(groups = "smoke")

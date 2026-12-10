@@ -6,6 +6,7 @@ import jakarta.persistence.EntityManager;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.testng.AbstractTransactionalTestNGSpringContextTests;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -15,6 +16,7 @@ import pl.rento.testing.PostgisIntegration;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.http.MediaType.TEXT_EVENT_STREAM;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -123,6 +125,18 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
 
         mvc.perform(get(HISTORY, conversation).with(user(OWNER).roles("OWNER")))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void onlyParticipantsCanSubscribeToConversationEvents() throws Exception {
+        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        String events = "/api/conversations/{id}/events";
+
+        mvc.perform(get(events, conversation).accept(TEXT_EVENT_STREAM))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(events, conversation).accept(TEXT_EVENT_STREAM).session(new MockHttpSession())
+                        .with(user("other-renter").roles("RENTER")))
+                .andExpect(status().isNotFound());
     }
 
     @Test(groups = {"integration", "regression"})
