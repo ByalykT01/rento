@@ -140,6 +140,40 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
     }
 
     @Test(groups = {"integration", "regression"})
+    public void acceptedHoldKeepsItsPriceAfterListingRateChanges() {
+        var hold = holds.accept(renter, quoteId);
+        jdbc.sql("UPDATE listing_units SET nightly_rate_grosz = 30001 WHERE listing_id = ?")
+                .param(listingId).update();
+
+        var pending = checkout.pay(renter, quoteId, APPROVE);
+        assertThat(pending.status()).isEqualTo(DemoCheckout.BookingStatus.CAPTURE_PENDING);
+        assertThat(pending.totalGrosz()).isEqualTo(hold.totalGrosz()).isEqualTo(50_000);
+        assertThat(pending.currency()).isEqualTo(hold.currency()).isEqualTo("PLN");
+
+        checkout.captureAuthorizedPayments();
+
+        var confirmed = checkout.list(renter).getFirst();
+        assertThat(confirmed.status()).isEqualTo(DemoCheckout.BookingStatus.CONFIRMED);
+        assertThat(confirmed.totalGrosz()).isEqualTo(pending.totalGrosz());
+        assertThat(confirmed.currency()).isEqualTo(pending.currency());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void approvalRetryDoesNotReviveCancelledBooking() {
+        authorizePayment();
+        checkout.captureAuthorizedPayments();
+        var cancelled = checkout.cancel(renter, quoteId);
+        assertThat(cancelled.status()).isEqualTo(DemoCheckout.BookingStatus.CANCELLED);
+
+        assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(cancelled);
+        checkout.captureAuthorizedPayments();
+
+        assertThat(checkout.list(renter)).containsExactly(cancelled);
+        assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?")
+                .param(quoteId).query(Integer.class).single()).isZero();
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void ownerSeesBookingOnlyAfterCapture() throws Exception {
         assertThat(authorizePayment().status()).isEqualTo(DemoCheckout.BookingStatus.CAPTURE_PENDING);
         ownerBookings("test-owner").andExpect(status().isOk()).andExpect(content().json("[]"));
