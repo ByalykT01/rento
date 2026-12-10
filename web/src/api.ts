@@ -43,8 +43,8 @@ export const api = {
   openConversation: (listingId: string, session: Schema['Session']) =>
     http.put<Schema['Conversation']>(`/api/renter/conversations/${encodeURIComponent(listingId)}`, undefined, csrf(session)),
   inbox: (signal: AbortSignal) => http.get<Schema['Inbox']>('/api/conversations', { signal }),
-  messages: (id: string, after: number, signal: AbortSignal) =>
-    http.get<Schema['ConversationMessage'][]>(messages(id), { params: { after }, signal }),
+  messages: (id: string, params: operations['readMessages']['parameters']['query'], signal?: AbortSignal) =>
+    http.get<Schema['ConversationMessage'][]>(messages(id), { params, signal }),
   sendMessage: (id: string, clientMessageId: string,
     body: operations['sendMessage']['requestBody']['content']['application/json'], session: Schema['Session']) =>
     http.put<Schema['ConversationMessage']>(`${messages(id)}/${encodeURIComponent(clientMessageId)}`, body, csrf(session)),

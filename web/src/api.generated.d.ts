@@ -418,7 +418,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read the next page of messages as a participant */
+        /** Read a page of messages as a participant */
         get: operations["readMessages"];
         put?: never;
         post?: never;
@@ -1438,8 +1438,10 @@ export interface operations {
     readMessages: {
         parameters: {
             query?: {
-                /** @description Last contiguous sequence already received. Omit for the first page. */
+                /** @description Last contiguous sequence already received. Omit both cursors for the oldest page. Cannot be combined with before. */
                 after?: number;
+                /** @description Read the page immediately before this sequence. Use 0 for the latest page. Cannot be combined with after. */
+                before?: number;
             };
             header?: never;
             path: {

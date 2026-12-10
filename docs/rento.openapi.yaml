@@ -506,14 +506,18 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: readMessages
-      summary: Read the next page of messages as a participant
+      summary: Read a page of messages as a participant
       security:
         - session: []
       parameters:
         - name: after
           in: query
-          description: Last contiguous sequence already received. Omit for the first page.
-          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+          description: Last contiguous sequence already received. Omit both cursors for the oldest page. Cannot be combined with before.
+          schema: { type: integer, format: int64, minimum: 0 }
+        - name: before
+          in: query
+          description: Read the page immediately before this sequence. Use 0 for the latest page. Cannot be combined with after.
+          schema: { type: integer, format: int64, minimum: 0 }
       responses:
         '200':
           description: Up to 50 messages in ascending conversation sequence

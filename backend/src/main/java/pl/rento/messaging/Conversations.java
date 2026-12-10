@@ -47,16 +47,32 @@ class Conversations {
                 .query(Conversation.class).list();
     }
 
-    List<Message> history(UUID id, String username, long after) {
-        if (after < 0) {
+    List<Message> history(UUID id, String username, Long after, Long before) {
+        if (after != null && before != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use only one message cursor");
+        }
+        if ((after != null && after < 0) || (before != null && before < 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message sequence must be non-negative");
         }
         requireParticipant(id, username, false);
+        if (before != null) {
+            String range = before == 0 ? "" : "AND sequence < :before";
+            var query = jdbc.sql("""
+                    SELECT sequence, body, sent_at, sender_username = :username AS own
+                    FROM conversation_messages
+                    WHERE conversation_id = :id %s ORDER BY sequence DESC LIMIT 50
+                    """.formatted(range))
+                    .param("id", id).param("username", username);
+            if (before > 0) {
+                query.param("before", before);
+            }
+            return query.query(Message.class).list().reversed();
+        }
         return jdbc.sql("""
                 SELECT sequence, body, sent_at, sender_username = :username AS own FROM conversation_messages
                 WHERE conversation_id = :id AND sequence > :after ORDER BY sequence LIMIT 50
                 """)
-                .param("id", id).param("username", username).param("after", after)
+                .param("id", id).param("username", username).param("after", after == null ? 0L : after)
                 .query(Message.class).list();
     }
 

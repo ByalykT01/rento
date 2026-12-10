@@ -45,7 +45,8 @@ export function Messages({ conversationId }: { conversationId?: string }) {
           ))}
         </ul></nav>}
         {conversationId && !selected && !inbox.isFetching && <p>Conversation unavailable.</p>}
-        {selected && <Thread key={selected.id} conversation={selected} session={inbox.data.session} />}
+        {selected && <Thread key={`${inbox.data.session.username}:${selected.id}`}
+          conversation={selected} session={inbox.data.session} />}
       </>}
     </main>
   )
@@ -55,6 +56,7 @@ function Thread({ conversation, session }: { conversation: Conversation; session
   const client = useQueryClient()
   const key = ['messages', session.username, conversation.id]
   const [draft, setDraft] = useState('')
+  const [olderMessages, setOlderMessages] = useState<Message[]>([])
   const attempt = useRef<OutgoingMessage | null>(null)
   const history = useQuery({
     queryKey: key,
@@ -62,16 +64,33 @@ function Thread({ conversation, session }: { conversation: Conversation; session
     retry: false,
     refetchInterval: 3000,
     queryFn: async ({ signal }) => {
-      const messages = [...client.getQueryData<Message[]>(key) ?? []]
+      const cached = client.getQueryData<Message[]>(key)
+      if (!cached) {
+        const response = await api.messages(conversation.id, { before: 0 }, signal)
+        if (!isSuccess(response.status)) throw new Error('Could not load messages.')
+        return response.data
+      }
+
+      const added: Message[] = []
+      const lastSeen = cached.at(-1)?.sequence ?? 0
       let page: Message[]
       do {
-        const response = await api.messages(conversation.id, messages.at(-1)?.sequence ?? 0, signal)
+        const response = await api.messages(conversation.id, { after: added.at(-1)?.sequence ?? lastSeen }, signal)
         if (!isSuccess(response.status)) throw new Error('Could not refresh messages.')
         page = response.data
-        messages.push(...page)
+        added.push(...page)
       } while (page.length === 50)
-      return messages
+      return added.length ? [...cached, ...added] : cached
     },
+  })
+  const oldest = olderMessages[0] ?? history.data?.[0]
+  const older = useMutation({
+    mutationFn: async (before: number) => {
+      const response = await api.messages(conversation.id, { before })
+      if (!isSuccess(response.status)) throw new Error('Could not load older messages.')
+      return response.data
+    },
+    onSuccess: page => setOlderMessages(messages => [...page, ...messages]),
   })
   const send = useMutation({
     mutationFn: async (message: OutgoingMessage) => {
@@ -102,8 +121,11 @@ function Thread({ conversation, session }: { conversation: Conversation; session
       {history.isPending && <p role="status">Loading messages…</p>}
       {history.isError && <Alert color="red">Could not refresh messages.</Alert>}
       {history.data?.length === 0 && <p>No messages yet.</p>}
+      {oldest && oldest.sequence > 1 && <Button variant="default" loading={older.isPending}
+        onClick={() => older.mutate(oldest.sequence)}>Load older messages</Button>}
+      {older.isError && <Alert color="red">Could not load older messages.</Alert>}
       {!!history.data?.length && <ol aria-label="Message history" aria-live="polite">
-        {history.data.map(message => (
+        {[...olderMessages, ...history.data].map(message => (
           <li key={message.sequence}>
             <strong>{message.own ? 'You' : conversation.contact}</strong>{' · '}
             <time dateTime={message.sentAt}>{new Date(message.sentAt).toLocaleString()}</time>

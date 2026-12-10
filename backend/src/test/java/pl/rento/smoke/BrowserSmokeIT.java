@@ -2,6 +2,7 @@ package pl.rento.smoke;
 
 import java.io.IOException;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -18,8 +19,10 @@ import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
 import static com.codeborne.selenide.Condition.visible;
+import static io.restassured.http.ContentType.JSON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static pl.rento.smoke.SmokeDeployment.BASE_URL;
+import static pl.rento.smoke.SmokeDeployment.requestAs;
 
 public class BrowserSmokeIT {
     private static final String WARSAW_MAP = "/maps/warsaw.geojson";
@@ -67,6 +70,31 @@ public class BrowserSmokeIT {
             discovery.pin(title).click();
             renter.listingHeading().shouldHave(exactText(title));
         }
+    }
+
+    @Test(groups = "smoke")
+    public void longConversationLoadsRecentMessagesAndCanReadOlderOnes() {
+        var owner = deployment.signIn(deployment.owner);
+        var sender = deployment.signIn(deployment.renter);
+        String title = "Message history smoke listing " + UUID.randomUUID();
+        String listingId = deployment.createPrivateDraft(owner, title, "Fictional 11, Warsaw")
+                .then().statusCode(201).extract().path("id");
+        deployment.setPublication(owner, listingId, true).then().statusCode(200);
+        String conversation = requestAs(sender).put("/api/renter/conversations/{id}", listingId)
+                .then().statusCode(200).extract().path("id");
+        for (int i = 1; i <= 51; i++) {
+            requestAs(sender).contentType(JSON).body(Map.of("body", "History entry #" + i))
+                    .put("/api/conversations/{id}/messages/{clientMessageId}", conversation, UUID.randomUUID())
+                    .then().statusCode(200);
+        }
+
+        renter.signIn(deployment.renter);
+        browser.open("/messages?conversation=" + conversation);
+        var history = browser.$("[aria-label='Message history']");
+        history.shouldHave(text("History entry #51"));
+        history.$("li p").shouldHave(exactText("History entry #2"));
+        browser.$$("button").findBy(exactText("Load older messages")).click();
+        history.$("li p").shouldHave(exactText("History entry #1"));
     }
 
     @Test(groups = "smoke")

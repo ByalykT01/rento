@@ -72,6 +72,40 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
     }
 
     @Test(groups = {"integration", "regression"})
+    public void historyPagesBackwardAndCatchesUpForward() throws Exception {
+        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        UUID id = UUID.fromString(conversation);
+        jdbc.sql("""
+                INSERT INTO conversation_messages (conversation_id, sequence, sender_username, client_message_id, body)
+                SELECT ?, sequence, ?, gen_random_uuid(), 'Message ' || sequence
+                FROM generate_series(1, 53) AS sequence
+                """).params(id, RENTER).update();
+        jdbc.sql("UPDATE conversations SET last_sequence = 53 WHERE id = ?").param(id).update();
+
+        mvc.perform(get(HISTORY, id).param("before", "0").with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(50))
+                .andExpect(jsonPath("$[0].sequence").value(4))
+                .andExpect(jsonPath("$[49].sequence").value(53));
+        mvc.perform(get(HISTORY, id).with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].sequence").value(1));
+        mvc.perform(message(conversation, UUID.randomUUID(), "New message").with(user(RENTER).roles("RENTER")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sequence").value(54));
+        mvc.perform(get(HISTORY, id).param("before", "4").with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].sequence").value(1))
+                .andExpect(jsonPath("$[2].sequence").value(3));
+        mvc.perform(get(HISTORY, id).param("after", "53").with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].sequence").value(54));
+        mvc.perform(get(HISTORY, id).param("after", "0").param("before", "0").with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(HISTORY, id).param("before", "-1").with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(HISTORY, id).param("before", "0").with(user("other-renter").roles("RENTER")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void onlyParticipantsCanReadOrReplyAndWritesRequireCsrf() throws Exception {
         String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
         UUID messageId = UUID.randomUUID();

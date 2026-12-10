@@ -36,8 +36,9 @@ class ConversationController {
     }
 
     @GetMapping("/api/conversations/{id}/messages")
-    List<Message> history(@PathVariable UUID id, @RequestParam(defaultValue = "0") long after, Principal principal) {
-        return conversations.history(id, principal.getName(), after);
+    List<Message> history(@PathVariable UUID id, @RequestParam(required = false) Long after,
+                          @RequestParam(required = false) Long before, Principal principal) {
+        return conversations.history(id, principal.getName(), after, before);
     }
 
     @PutMapping(path = "/api/conversations/{id}/messages/{clientMessageId}", consumes = MediaType.APPLICATION_JSON_VALUE)
