@@ -29,7 +29,7 @@ class DemoCheckoutTelemetry {
                 .build();
     }
 
-    boolean enabled() {
+    private boolean enabled() {
         return provider != null;
     }
 

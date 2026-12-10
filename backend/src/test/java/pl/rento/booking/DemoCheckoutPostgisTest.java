@@ -2,6 +2,7 @@ package pl.rento.booking;
 
 import java.security.Principal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -103,11 +104,14 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
 
     @Test(groups = {"integration", "regression"})
     public void authorizedPaymentSurvivesHoldAndQuoteExpiry() {
-        authorizePayment();
-        jdbc.sql("""
-                UPDATE reservation_holds SET expires_at = now(), payment_accepted_at = now()
-                WHERE quote_id = ?
-                """).param(quoteId).update();
+        var pending = authorizePayment();
+        String acceptanceTime = "SELECT payment_accepted_at FROM reservation_holds WHERE quote_id = ?";
+        var acceptedAt = jdbc.sql(acceptanceTime).param(quoteId).query(OffsetDateTime.class).optional();
+        assertThat(acceptedAt).isPresent();
+        assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(pending);
+        assertThat(jdbc.sql(acceptanceTime).param(quoteId).query(OffsetDateTime.class).optional()).isEqualTo(acceptedAt);
+
+        jdbc.sql("UPDATE reservation_holds SET expires_at = now() WHERE quote_id = ?").param(quoteId).update();
         jdbc.sql("DELETE FROM stay_quotes WHERE id = ?").param(quoteId).update();
         assertThat(jdbc.sql(ListingAvailability.RELEASE_EXPIRED).param(listingId).update()).isZero();
         quotes.removeExpired();
@@ -118,8 +122,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
         assertThat(booking.status()).isEqualTo(DemoCheckout.BookingStatus.CONFIRMED);
         assertThat(booking.totalGrosz()).isEqualTo(50_000);
         assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
-        assertThat(jdbc.sql("SELECT payment_accepted_at IS NULL FROM reservation_holds WHERE quote_id = ?")
-                .param(quoteId).query(Boolean.class).single()).isTrue();
+        assertThat(jdbc.sql(acceptanceTime).param(quoteId).query(OffsetDateTime.class).optional()).isEqualTo(acceptedAt);
     }
 
     @Test(groups = {"integration", "regression"})

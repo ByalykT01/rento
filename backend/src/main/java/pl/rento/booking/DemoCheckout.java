@@ -29,12 +29,10 @@ class DemoCheckout {
     private static final ZoneId BOOKING_ZONE = ZoneId.of("Europe/Warsaw");
 
     private final JdbcClient jdbc;
-    private final DemoCheckoutTelemetry telemetry;
     private final ApplicationEventPublisher events;
 
-    DemoCheckout(JdbcClient jdbc, DemoCheckoutTelemetry telemetry, ApplicationEventPublisher events) {
+    DemoCheckout(JdbcClient jdbc, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
-        this.telemetry = telemetry;
         this.events = events;
     }
 
@@ -82,10 +80,9 @@ class DemoCheckout {
             throw new ResponseStatusException(HttpStatus.PAYMENT_REQUIRED, "Demo payment declined");
         }
         jdbc.sql("""
-                UPDATE reservation_holds SET booking_status = 'CAPTURE_PENDING',
-                    payment_accepted_at = CASE WHEN ? THEN clock_timestamp() END
+                UPDATE reservation_holds SET booking_status = 'CAPTURE_PENDING', payment_accepted_at = clock_timestamp()
                 WHERE quote_id = ?
-                """).params(telemetry.enabled(), id).update();
+                """).param(id).update();
         return jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ?").params(username, id).query(Booking.class).single();
     }
 
@@ -115,13 +112,9 @@ class DemoCheckout {
     @Transactional
     public void captureAuthorizedPayments() {
         jdbc.sql("""
-                WITH pending AS (
-                    SELECT quote_id, payment_accepted_at
-                    FROM reservation_holds WHERE booking_status = 'CAPTURE_PENDING' FOR UPDATE
-                )
-                UPDATE reservation_holds h SET booking_status = 'CONFIRMED', payment_accepted_at = NULL
-                FROM pending WHERE h.quote_id = pending.quote_id
-                RETURNING pending.payment_accepted_at AS accepted_at, clock_timestamp() AS confirmed_at
+                UPDATE reservation_holds SET booking_status = 'CONFIRMED'
+                WHERE booking_status = 'CAPTURE_PENDING'
+                RETURNING payment_accepted_at AS accepted_at, clock_timestamp() AS confirmed_at
                 """).query(DemoCheckoutTelemetry.Confirmation.class).list().stream()
                 .filter(timing -> timing.acceptedAt() != null)
                 .forEach(events::publishEvent);
