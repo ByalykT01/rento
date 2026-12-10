@@ -28,6 +28,7 @@ import org.openqa.selenium.interactions.Actions;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 
+import static com.codeborne.selenide.Condition.attribute;
 import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
@@ -132,9 +133,10 @@ public class BrowserDiscoverySmokeIT {
         renter.listingHeading().shouldHave(exactText(title));
 
         LocalDate today = LocalDate.now();
-        chooseDate("Check-in", today, today.plusDays(1));
-        chooseDate("Checkout", today, today.plusDays(2));
+        chooseDate("Check-in", "checkIn", today, today.plusDays(1));
+        chooseDate("Checkout", "checkOut", today, today.plusDays(2));
         browser.$$("button").findBy(exactText("Estimate stay")).sendKeys(Keys.ENTER);
+        browser.$("section[aria-labelledby='estimate-heading']").shouldHave(text("Estimated total"));
         renter.quoteButton().shouldBe(visible).sendKeys(Keys.ENTER);
         renter.holdButton().shouldBe(visible).sendKeys(Keys.ENTER);
         browser.$("body").shouldHave(text("Your dates are held"));
@@ -143,14 +145,20 @@ public class BrowserDiscoverySmokeIT {
         renter.booking(title).row().shouldHave(text("Confirmed"));
     }
 
-    private void chooseDate(String label, LocalDate today, LocalDate date) {
+    private void chooseDate(String label, String field, LocalDate today, LocalDate date) {
         String input = browser.$$("label").findBy(text(label)).getAttribute("for");
-        browser.$(By.id(input)).sendKeys(Keys.ENTER);
+        var picker = browser.$(By.id(input));
+        picker.sendKeys(Keys.ENTER);
+        picker.shouldHave(attribute("aria-expanded", "true"));
+        // The previous calendar can remain visible during its closing animation.
+        var calendar = browser.$(By.id(picker.getAttribute("aria-controls"))).shouldBe(visible);
         if (!YearMonth.from(today).equals(YearMonth.from(date))) {
-            browser.$("button[aria-label='Next month']").shouldBe(visible).sendKeys(Keys.ENTER);
+            calendar.$("button[aria-label='Next month']").shouldBe(visible).sendKeys(Keys.ENTER);
         }
         String day = date.format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH));
-        browser.$("button[aria-label='" + day + "']:not([data-outside])").shouldBe(visible).sendKeys(Keys.ENTER);
+        calendar.$("button[aria-label='" + day + "']:not([data-outside])").shouldBe(visible).sendKeys(Keys.ENTER);
+        browser.$("input[name='" + field + "']").shouldHave(attribute("value", date.toString()));
+        picker.shouldHave(attribute("aria-expanded", "false"));
     }
 
     private void startBrowser(boolean mapAvailable) {
