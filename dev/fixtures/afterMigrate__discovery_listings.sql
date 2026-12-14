@@ -1,5 +1,3 @@
-BEGIN;
-
 INSERT INTO listings (id, title, status, description, max_guests, public_location)
 VALUES
     ('3f65dc9a-0a35-4f02-adbd-708b2faab001', 'Old Town studio', 'PUBLISHED', 'A compact studio near the Old Town square.', 2,
@@ -23,5 +21,3 @@ VALUES
     ('3f65dc9a-0a35-4f02-adbd-708b2faab004', 21000)
 ON CONFLICT (listing_id) DO UPDATE SET nightly_rate_grosz = EXCLUDED.nightly_rate_grosz
 WHERE listing_units.nightly_rate_grosz IS NULL;
-
-COMMIT;

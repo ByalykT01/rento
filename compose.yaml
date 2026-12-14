@@ -1,9 +1,15 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
     restart: unless-stopped
     env_file: .env
     environment:
+      # Use the runtime image's Java even when .env configures a host JDK.
+      JAVA_HOME: /opt/java/openjdk
+      PATH: /opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       DB_URL: jdbc:postgresql://db:5432/rento
       DB_USER: ${DB_USER:-rento}
       DB_PASSWORD: ${DB_PASSWORD:-rento}

@@ -14,7 +14,6 @@ jobs:
     timeout-minutes: 15
     env:
       COMPOSE_PROJECT_NAME: rento-ci
-      COMPOSE_FILE: compose.yaml:compose.dev.yaml
       RENTO_PORT: 18080
       RENTO_TEST_DB_URL: jdbc:postgresql://127.0.0.1:55432/rento
     steps:
@@ -26,9 +25,6 @@ jobs:
         run: |
           cp .env.example .env
           docker compose up -d --build --wait --wait-timeout 90
-
-      - name: Seed discovery listings
-        run: docker compose exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < dev/discovery-listings.sql
 
       - name: Run regression and smoke tests
         run: |

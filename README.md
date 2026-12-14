@@ -4,25 +4,31 @@ A local demo for short-term rentals. Renters can browse a map, message listing o
 
 ## Run locally
 
-Requires Docker with Compose and Buildx.
+Requires Docker with Compose and Buildx. From the project root, copy the settings once and start the demo.
 
 ```sh
 cp -n .env.example .env
-docker compose up --build --wait
-docker compose exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < dev/discovery-listings.sql
+docker compose up --wait
 ```
 
-Open `http://127.0.0.1:8080`. Find the owner and renter credentials in `.env.example` and use separate browser sessions to try both roles. Use `docker compose down` to stop the demo. [Demo privacy notice](web/public/privacy.html)
+Open `http://127.0.0.1:8080`. The app loads the fictional listings after its database migrations. Edit `.env` to change ports or demo credentials, then run `docker compose up --wait` again. Use the credentials in `.env` and separate browser sessions to try both roles. Run `docker compose up --build --wait` after source changes and `docker compose down` to stop the demo. [Demo privacy notice](web/public/privacy.html)
 
-To try messaging, publish a listing as the owner. Open it in the renter session and select **Contact owner**. Both participants can reopen the conversation from **Messages**.
+Compose automatically loads the local [override](compose.override.yaml). Deployments can explicitly select only the [base file](compose.yaml) with `docker compose -f compose.yaml up --wait`. The base file leaves PostgreSQL on the Compose network and skips fictional data. [Compose file merging](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/)
+
+To try messaging, publish a listing as the owner. Open it in the renter session and select **Contact owner**. Both participants can reopen the conversation from **Messages**. Open conversations receive live updates and catch up from stored history after reconnecting.
+
+## Pending-payment monitoring
+
+Set `COMPOSE_PROFILES=monitoring` in `.env` and run `docker compose up --wait`. Open the **Alerts** page at `http://127.0.0.1:9090`. The app serves metrics on an internal management port. The alert fires when the oldest accepted demo payment has waited over 60 seconds. A separate rule flags pending payments with no recorded acceptance time.
+
+On a disposable deployment, set `RENTO_DEMO_CAPTURE_ENABLED=false` in `.env` and run `docker compose up --wait`. Complete demo checkout, then wait for `RentoPaymentConfirmationStalled` to fire while `/api/status` continues to respond. Set the value back to `true` and run the same command. After the booking confirms, Prometheus clears the alert at the next scrape and rule evaluation. For staging notifications, configure Prometheus's `alerting.alertmanagers` target and set the receiver in Alertmanager before running the drill there.
 
 ## Development
 
-Use JDK 25, Maven 3.10.2, and Node.js 22.13+ with npm. With `.env` set up, start PostGIS and the API.
+Use JDK 25, Maven 3.10.2, and Node.js 22.13+ with npm. If the demo is running, stop it with `docker compose down` to free the API port. With `.env` set up, start PostGIS in Docker and run Spring Boot on the host for debugging.
 
 ```sh
-docker compose -f compose.yaml -f compose.dev.yaml up --wait db
-mvn -f backend/pom.xml spring-boot:run
+./dev/backend
 ```
 
 Start Vite in another terminal.
@@ -32,11 +38,11 @@ npm ci --prefix web
 npm run dev --prefix web
 ```
 
-Set `RENTO_API_ORIGIN` when starting Vite to proxy to a different backend address.
+Spring Boot uses `RENTO_PORT` and `RENTO_DB_PORT` from the root `.env`. If an existing `.env` has an explicit `DB_URL`, update or remove it when changing the database port. Vite proxies to `RENTO_PORT` by default. Change `RENTO_API_ORIGIN` in the same file to point Vite at a different backend. The backend launcher stops with Ctrl+C. Run `docker compose down` when you no longer need PostGIS.
 
 Run the linters with `npm run lint --prefix web` and `mvn -f backend/pom.xml validate`. Run backend tests with `mvn -f backend/pom.xml test`. Set `RENTO_TEST_DB_URL` to include integration tests against disposable PostGIS. [CI workflow](.github/workflows/smoke.yml)
 
-To run the deployed API and browser smoke tests, start a disposable Compose stack and seed it as shown in **Run locally**. Install Chrome or Chromium and run `mvn -f backend/pom.xml -Psmoke verify`. Set `RENTO_PORT` when testing a stack on a different port. Browser checks run headless with Selenide, and the map check observes the browser's GeoJSON response through WebDriver BiDi.
+To run the deployed API and browser smoke tests, start a disposable Compose stack as shown in **Run locally** with the demo credentials from `.env.example`. Install Chrome or Chromium and run `mvn -f backend/pom.xml -Psmoke verify`. Export `RENTO_PORT` for Maven if the disposable stack uses a different port. Browser checks run headless with Selenide, and the map check observes the browser's GeoJSON response through WebDriver BiDi.
 
 If Chrome or Chromium is installed in a custom location, pass `-Dselenide.browserBinary=/path/to/chromium`. Browser failure screenshots and page source are saved under `backend/target/selenide/`.
 

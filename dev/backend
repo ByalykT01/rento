@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+docker compose up --wait db
+export SPRING_FLYWAY_LOCATIONS=classpath:db/migration,filesystem:dev/fixtures
+exec mvn -f backend/pom.xml spring-boot:run

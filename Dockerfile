@@ -18,7 +18,7 @@ RUN --mount=type=cache,id=rento-maven,target=/root/.m2,sharing=locked \
     mvn -B -ntp package && \
     java -Djarmode=tools -jar target/rento-0.0.1-SNAPSHOT.jar extract --layers --destination /layers
 
-FROM eclipse-temurin:25-jre-alpine
+FROM eclipse-temurin:25-jre-alpine AS runtime
 WORKDIR /app
 COPY --from=backend-build /layers/dependencies/ ./
 COPY --from=backend-build /layers/spring-boot-loader/ ./
