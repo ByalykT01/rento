@@ -10,6 +10,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import pl.rento.inventory.StayDates;
+import pl.rento.inventory.StayAdmission;
 import pl.rento.inventory.StayPricing;
 import pl.rento.inventory.StayPricing.Price;
 
@@ -24,6 +25,7 @@ class StayQuotes {
     }
 
     Quote issue(UUID listingId, StayDates dates) {
+        StayAdmission.requireBookable(dates);
         Price price = pricing.forAvailableStay(listingId, dates);
         return jdbc.sql("""
                 INSERT INTO stay_quotes (id, unit_id, check_in, check_out, currency, nightly_rate_grosz)

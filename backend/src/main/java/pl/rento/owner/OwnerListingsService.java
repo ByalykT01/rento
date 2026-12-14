@@ -2,6 +2,7 @@ package pl.rento.owner;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.locationtech.jts.geom.Coordinate;
@@ -10,6 +11,7 @@ import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -20,9 +22,11 @@ class OwnerListingsService {
     private static final GeometryFactory WGS84 = new GeometryFactory(new PrecisionModel(), 4326);
 
     private final OwnerListingRepository listings;
+    private final JdbcClient jdbc;
 
-    OwnerListingsService(OwnerListingRepository listings) {
+    OwnerListingsService(OwnerListingRepository listings, JdbcClient jdbc) {
         this.listings = listings;
+        this.jdbc = jdbc;
     }
 
     @Transactional(readOnly = true)
@@ -45,8 +49,27 @@ class OwnerListingsService {
         OwnerListing listing = listings.findByIdAndOwnerUsername(id, owner)
                 .filter(row -> row.getStatus() == OwnerListing.Status.DRAFT)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Draft unavailable"));
+        var current = Listing.from(listing).privateLocation();
+        var requested = validated.privateLocation();
+        if (requested != null) {
+            var next = requested.address() == null ? null : requested;
+            if (!Objects.equals(current, next) && hasActiveStay(id)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "The private location is in use by an active booking");
+            }
+        }
         validated.applyTo(listing);
         return Listing.from(listing);
+    }
+
+    private boolean hasActiveStay(UUID id) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM reservation_holds WHERE unit_id = ? AND (
+                    booking_status = 'CAPTURE_PENDING'
+                    OR (booking_status = 'HELD' AND expires_at > statement_timestamp())
+                    OR (booking_status = 'CONFIRMED'
+                        AND check_out > (statement_timestamp() AT TIME ZONE 'Europe/Warsaw')::date)
+                ))
+                """).param(id).query(Boolean.class).single();
     }
 
     @Transactional

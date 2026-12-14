@@ -9,9 +9,9 @@ import org.springframework.stereotype.Component;
 @Profile("local-renter")
 @ConditionalOnProperty(name = "rento.demo.capture.enabled", havingValue = "true", matchIfMissing = true)
 class DemoCaptureWorker {
-    private final DemoCheckout checkout;
+    private final BookingService checkout;
 
-    DemoCaptureWorker(DemoCheckout checkout) {
+    DemoCaptureWorker(BookingService checkout) {
         this.checkout = checkout;
     }
 

@@ -59,7 +59,11 @@ function OwnedListings({ session }: { session: Session }) {
         : command.edit.id
           ? await api.editListing(command.edit.id, command.edit.draft, session)
           : await api.createListing(command.edit.draft, session)
-      if (response.status === 409) throw new Error('Set a public location before publishing.')
+      if (response.status === 409) {
+        throw new Error('published' in command
+          ? 'Set a public location before publishing.'
+          : 'The private address and pin cannot change during an active booking.')
+      }
       if (response.status === 400) throw new Error('Check the title, guest capacity, nightly rate, and coordinates.')
       if (response.status === 401 || response.status === 403) throw new Error('Sign in again to make changes.')
       if (!isSuccess(response.status)) throw new Error('Could not save your listing.')

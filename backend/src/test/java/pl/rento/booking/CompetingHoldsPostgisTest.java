@@ -20,6 +20,7 @@ import pl.rento.testing.ListingFixture;
 import pl.rento.testing.PostgisIntegration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -29,7 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 public class CompetingHoldsPostgisTest extends AbstractTestNGSpringContextTests {
     @Autowired JdbcClient jdbc;
     @Autowired StayQuotes quotes;
-    @Autowired ReservationHolds holds;
+    @Autowired HoldService holds;
     @Autowired MockMvc mvc;
 
     @Test(groups = {"integration", "regression"})
@@ -94,6 +95,36 @@ public class CompetingHoldsPostgisTest extends AbstractTestNGSpringContextTests 
             assertThat(holds.accept(() -> "third-renter", quotes.issue(listing, adjacent).id()).checkIn())
                     .isEqualTo(stay.checkOut());
         } finally {
+            deleteListing(listing);
+        }
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void skippedCalendarInsertRollsBackHold() {
+        var listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
+        try {
+            LocalDate arrival = LocalDate.now().plusDays(7);
+            var quote = quotes.issue(listing, new StayDates(arrival, arrival.plusDays(2)));
+            jdbc.sql("""
+                    CREATE FUNCTION skip_test_calendar_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        IF NEW.hold_id = '%s'::uuid THEN RETURN NULL; END IF;
+                        RETURN NEW;
+                    END
+                    $$
+                    """.formatted(quote.id())).update();
+            jdbc.sql("""
+                    CREATE TRIGGER skip_test_calendar_insert BEFORE INSERT ON unit_calendar
+                    FOR EACH ROW EXECUTE FUNCTION skip_test_calendar_insert()
+                    """).update();
+            assertThatThrownBy(() -> holds.accept(() -> "rollback-renter", quote.id()))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+            assertThat(jdbc.sql("SELECT count(*) FROM reservation_holds WHERE quote_id = ?")
+                    .param(quote.id()).query(Long.class).single()).isZero();
+        } finally {
+            jdbc.sql("DROP TRIGGER IF EXISTS skip_test_calendar_insert ON unit_calendar").update();
+            jdbc.sql("DROP FUNCTION IF EXISTS skip_test_calendar_insert()").update();
             deleteListing(listing);
         }
     }

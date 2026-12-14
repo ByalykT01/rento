@@ -7,6 +7,7 @@ paths:
     post:
       operationId: issueQuote
       summary: Issue a quote for a published listing
+      description: The check-in date must be today or later in Europe/Warsaw.
       parameters:
         - name: id
           in: path
@@ -27,7 +28,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Quote' }
-        '400': { description: Invalid stay dates or request body }
+        '400': { $ref: '#/components/responses/Error400' }
         '404': { description: Listing unavailable }
         '409': { description: Dates unavailable }
         '415': { description: Request body must be JSON }
@@ -82,7 +83,7 @@ paths:
         '404': { description: Listing or local renter endpoint unavailable }
         '409': { description: Dates unavailable }
         '410':
-          description: Quote no longer usable. Request a fresh quote.
+          description: Quote no longer usable, including after its check-in day has passed in Warsaw. Request a fresh quote.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -111,6 +112,7 @@ paths:
     get:
       operationId: searchListings
       summary: Find published listings in a viewport
+      description: Dated searches require check-in today or later in Europe/Warsaw and return only units with a nightly rate.
       parameters:
         - name: west
           in: query
@@ -161,6 +163,7 @@ paths:
     get:
       operationId: estimateStay
       summary: Estimate the price of an available stay
+      description: The check-in date must be today or later in Europe/Warsaw.
       parameters:
         - name: checkIn
           in: query
@@ -231,6 +234,9 @@ paths:
     put:
       operationId: payBooking
       summary: Submit a demo payment decision
+      description: >
+        First approval requires an active hold, a published listing and check-in today or later in Warsaw.
+        Retrying after payment acceptance returns the booking's current state.
       security:
         - session: []
           csrf: []
@@ -250,7 +256,21 @@ paths:
         '402': { $ref: '#/components/responses/Error402' }
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
-        '410': { $ref: '#/components/responses/Error410' }
+        '409':
+          description: The listing was withdrawn before first approval.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: Booking inventory could not be verified.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '410':
+          description: The hold expired or its check-in day has passed in Warsaw.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /api/renter/bookings/{id}/location:
     parameters:
       - $ref: '#/components/parameters/id'
@@ -368,6 +388,11 @@ paths:
         '401': { $ref: '#/components/responses/Error401' }
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
+        '409':
+          description: The private address or pin is in use by an active booking.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /api/owner/listings/{id}/publication:
     parameters:
       - $ref: '#/components/parameters/id'

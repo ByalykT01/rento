@@ -36,8 +36,23 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
 
     @Autowired JdbcClient jdbc;
     @Autowired StayQuotes quotes;
-    @Autowired ReservationHolds holds;
+    @Autowired HoldService holds;
     @Autowired MockMvc mvc;
+
+    @Test(groups = {"integration", "regression"})
+    public void pastArrivalCannotBeQuotedOrHeld() throws Exception {
+        mvc.perform(post("/api/listings/{id}/stay-quotes", listingId)
+                        .contentType(APPLICATION_JSON).content("""
+                                {"checkIn":"2020-01-01","checkOut":"2020-01-03"}
+                                """))
+                .andExpect(status().isBadRequest());
+        jdbc.sql("""
+                UPDATE stay_quotes SET check_in = DATE '2020-01-01', check_out = DATE '2020-01-03'
+                WHERE id = ?
+                """).param(quoteId).update();
+        mvc.perform(put(HOLD_ENDPOINT, quoteId).with(user(RENTER).roles("RENTER")).with(csrf()))
+                .andExpect(status().isGone());
+    }
 
     private UUID listingId;
     private UUID quoteId;
@@ -59,7 +74,7 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
                 .andExpect(status().isPreconditionFailed())
                 .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://github.com/ByalykT01/rento#price-changed"));
-        assertThat(holds.active(() -> RENTER)).extracting(ReservationHolds.Hold::quoteId).doesNotContain(quoteId);
+        assertThat(holds.active(() -> RENTER)).extracting(HoldService.Hold::quoteId).doesNotContain(quoteId);
 
         var currentQuote = quotes.issue(listingId, STAY);
         mvc.perform(put(HOLD_ENDPOINT, currentQuote.id()).with(user(RENTER).roles("RENTER")).with(csrf()))
@@ -85,7 +100,7 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(403));
-        assertThat(holds.active(() -> RENTER)).extracting(ReservationHolds.Hold::quoteId).doesNotContain(quoteId);
+        assertThat(holds.active(() -> RENTER)).extracting(HoldService.Hold::quoteId).doesNotContain(quoteId);
 
         mvc.perform(put(HOLD_ENDPOINT, quoteId).with(renterAccount).with(csrf()))
                 .andExpect(status().isOk())
@@ -110,7 +125,7 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
         mvc.perform(put(HOLD_ENDPOINT, competingQuote.id()).with(user(OTHER_RENTER).roles("RENTER")).with(csrf()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("Stay dates are unavailable"));
-        assertThat(holds.active(() -> RENTER)).extracting(ReservationHolds.Hold::quoteId).contains(quoteId);
+        assertThat(holds.active(() -> RENTER)).extracting(HoldService.Hold::quoteId).contains(quoteId);
     }
 
     @Test(groups = {"integration", "regression"})
@@ -122,7 +137,7 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
         var nextQuote = quotes.issue(listingId, STAY);
         var nextHold = holds.accept(() -> OTHER_RENTER, nextQuote.id());
 
-        assertThat(holds.active(() -> RENTER)).extracting(ReservationHolds.Hold::quoteId).doesNotContain(quoteId);
+        assertThat(holds.active(() -> RENTER)).extracting(HoldService.Hold::quoteId).doesNotContain(quoteId);
         assertThat(nextHold.quoteId()).isEqualTo(nextQuote.id());
         assertThat(nextHold.checkIn()).isEqualTo(STAY.checkIn());
         assertThat(nextHold.checkOut()).isEqualTo(STAY.checkOut());
@@ -146,7 +161,7 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
         mvc.perform(put(HOLD_ENDPOINT, quoteId).with(user(RENTER).roles("RENTER")).with(csrf()))
                 .andExpect(status().isNotFound());
 
-        assertThat(holds.active(() -> RENTER)).extracting(ReservationHolds.Hold::quoteId).doesNotContain(quoteId);
+        assertThat(holds.active(() -> RENTER)).extracting(HoldService.Hold::quoteId).doesNotContain(quoteId);
         assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE unit_id = ?")
                 .param(listingId).query(Long.class).single()).isZero();
     }

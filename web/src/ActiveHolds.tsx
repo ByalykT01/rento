@@ -50,6 +50,8 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
     mutationFn: async ({ id, outcome }: { id: string } & DemoPayment) => {
       const response = await api.payBooking(id, { outcome }, session)
       if (response.status === 402) throw new Error('Demo payment declined. You can retry while the hold is active.')
+      if (response.status === 409) throw new Error('The owner withdrew this listing before payment.')
+      if (response.status === 503) throw new Error('Your booking could not be verified. Check your bookings before trying again.')
       if (response.status === 410 || response.status === 404) throw new Error('Your hold is no longer available.')
       if (!isSuccess(response.status)) throw new Error('Could not confirm payment. Check your bookings or try again.')
     },

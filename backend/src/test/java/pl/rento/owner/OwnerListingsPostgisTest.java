@@ -6,6 +6,7 @@ import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.testng.AbstractTransactionalTestNGSpringContextTests;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -34,6 +35,29 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
 
     @Autowired MockMvc mvc;
     @Autowired EntityManager entities;
+    @Autowired JdbcClient jdbc;
+
+    @Test(groups = {"integration", "regression"})
+    public void draftCannotChangePrivateLocationWhileHeld() throws Exception {
+        UUID listingId = createDraft(DRAFT);
+        UUID hold = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO reservation_holds (quote_id, renter, unit_id, check_in, check_out, currency,
+                    nightly_rate_grosz, expires_at)
+                VALUES (?, 'test-renter', ?, current_date + 7, current_date + 9, 'PLN',
+                    25000, statement_timestamp() + interval '10 minutes')
+                """).params(hold, listingId).update();
+        jdbc.sql("""
+                INSERT INTO unit_calendar (id, unit_id, check_in, check_out, hold_id)
+                SELECT ?, unit_id, check_in, check_out, quote_id FROM reservation_holds WHERE quote_id = ?
+                """).params(UUID.randomUUID(), hold).update();
+
+        mvc.perform(put("/api/owner/listings/{id}", listingId).with(user(OWNER).roles("OWNER")).with(csrf())
+                        .contentType(APPLICATION_JSON).content("""
+                                {"title":"Studio","privateLocation":{"address":"Fictional 2","longitude":21,"latitude":52}}
+                                """))
+                .andExpect(status().isConflict());
+    }
 
     @Test(groups = {"integration", "regression"})
     public void publicDetailsFollowPublicationState() throws Exception {

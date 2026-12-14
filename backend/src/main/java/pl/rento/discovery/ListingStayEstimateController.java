@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import pl.rento.inventory.StayDates;
+import pl.rento.inventory.StayAdmission;
 import pl.rento.inventory.StayPricing;
 
 @RestController
@@ -27,7 +28,9 @@ class ListingStayEstimateController {
             @PathVariable UUID id,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
+        var dates = new StayDates(checkIn, checkOut);
+        StayAdmission.requireBookable(dates);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(pricing.forAvailableStay(id, new StayDates(checkIn, checkOut)));
+                .body(pricing.forAvailableStay(id, dates));
     }
 }

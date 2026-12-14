@@ -13,7 +13,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue a quote for a published listing */
+        /**
+         * Issue a quote for a published listing
+         * @description The check-in date must be today or later in Europe/Warsaw.
+         */
         post: operations["issueQuote"];
         delete?: never;
         options?: never;
@@ -82,7 +85,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Find published listings in a viewport */
+        /**
+         * Find published listings in a viewport
+         * @description Dated searches require check-in today or later in Europe/Warsaw and return only units with a nightly rate.
+         */
         get: operations["searchListings"];
         put?: never;
         post?: never;
@@ -120,7 +126,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Estimate the price of an available stay */
+        /**
+         * Estimate the price of an available stay
+         * @description The check-in date must be today or later in Europe/Warsaw.
+         */
         get: operations["estimateStay"];
         put?: never;
         post?: never;
@@ -191,7 +200,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Submit a demo payment decision */
+        /**
+         * Submit a demo payment decision
+         * @description First approval requires an active hold, a published listing and check-in today or later in Warsaw. Retrying after payment acceptance returns the booking's current state.
+         */
         put: operations["payBooking"];
         post?: never;
         delete?: never;
@@ -746,13 +758,7 @@ export interface operations {
                     "application/json": components["schemas"]["Quote"];
                 };
             };
-            /** @description Invalid stay dates or request body */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
+            400: components["responses"]["Error400"];
             /** @description Listing unavailable */
             404: {
                 headers: {
@@ -878,7 +884,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Quote no longer usable. Request a fresh quote. */
+            /** @description Quote no longer usable, including after its check-in day has passed in Warsaw. Request a fresh quote. */
             410: {
                 headers: {
                     [name: string]: unknown;
@@ -1109,7 +1115,33 @@ export interface operations {
             402: components["responses"]["Error402"];
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
-            410: components["responses"]["Error410"];
+            /** @description The listing was withdrawn before first approval. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The hold expired or its check-in day has passed in Warsaw. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Booking inventory could not be verified. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getBookingLocation: {
@@ -1268,6 +1300,15 @@ export interface operations {
             401: components["responses"]["Error401"];
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
+            /** @description The private address or pin is in use by an active booking. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     setPublication: {

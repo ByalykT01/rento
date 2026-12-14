@@ -25,17 +25,18 @@ import pl.rento.testing.PostgisIntegration;
 
 import static java.time.Duration.ofSeconds;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 @PostgisIntegration
 public class CheckoutConcurrencyPostgisTest extends AbstractTestNGSpringContextTests {
-    private static final DemoCheckout.Payment APPROVE = new DemoCheckout.Payment(DemoCheckout.Outcome.APPROVE);
+    private static final BookingService.Payment APPROVE = new BookingService.Payment(BookingService.Outcome.APPROVE);
     private final Principal renter = () -> "checkout-race-renter";
 
     @Autowired JdbcClient jdbc;
     @Autowired StayQuotes quotes;
-    @Autowired ReservationHolds holds;
-    @Autowired DemoCheckout checkout;
+    @Autowired HoldService holds;
+    @Autowired BookingService checkout;
     @Autowired TransactionTemplate transactions;
 
     private UUID listingId;
@@ -74,10 +75,60 @@ public class CheckoutConcurrencyPostgisTest extends AbstractTestNGSpringContextT
 
         assertThat(checkout.list(renter)).singleElement().satisfies(booking -> {
             assertThat(booking.id()).isEqualTo(quoteId);
-            assertThat(booking.status()).isEqualTo(DemoCheckout.BookingStatus.CONFIRMED);
+            assertThat(booking.status()).isEqualTo(BookingService.BookingStatus.CONFIRMED);
         });
         assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?")
                 .param(quoteId).query(Long.class).single()).isEqualTo(1L);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void withdrawalStopsFirstApprovalButKeepsAnAcceptedPayment() {
+        jdbc.sql("UPDATE listings SET status = 'DRAFT' WHERE id = ?").param(listingId).update();
+        assertThatThrownBy(() -> checkout.pay(renter, quoteId, APPROVE))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(checkout.list(renter)).isEmpty();
+        jdbc.sql("UPDATE listings SET status = 'PUBLISHED' WHERE id = ?").param(listingId).update();
+        checkout.pay(renter, quoteId, APPROVE);
+        jdbc.sql("UPDATE listings SET status = 'DRAFT' WHERE id = ?").param(listingId).update();
+        assertThat(checkout.pay(renter, quoteId, APPROVE).status()).isEqualTo(BookingService.BookingStatus.CAPTURE_PENDING);
+        checkout.captureAuthorizedPayments();
+        assertThat(checkout.pay(renter, quoteId, APPROVE).status()).isEqualTo(BookingService.BookingStatus.CONFIRMED);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void calendarCannotShortenAnExistingHold() {
+        assertThatThrownBy(() -> jdbc.sql("UPDATE unit_calendar SET check_in = check_in + 1 WHERE hold_id = ?")
+                .param(quoteId).update())
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
+                .hasMessageContaining("calendar_matches_hold");
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void firstApprovalRequiresTheCalendarRow() {
+        jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(quoteId).update();
+        assertThatThrownBy(() -> checkout.pay(renter, quoteId, APPROVE))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        assertThat(checkout.list(renter)).isEmpty();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void firstApprovalRejectsPastArrivalWithTimeLeftOnHold() {
+        jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(quoteId).update();
+        jdbc.sql("""
+                UPDATE reservation_holds SET check_in = DATE '2020-01-01', check_out = DATE '2020-01-03'
+                WHERE quote_id = ?
+                """).param(quoteId).update();
+        jdbc.sql("""
+                INSERT INTO unit_calendar (id, unit_id, check_in, check_out, hold_id)
+                SELECT ?, unit_id, check_in, check_out, quote_id FROM reservation_holds WHERE quote_id = ?
+                """).params(UUID.randomUUID(), quoteId).update();
+
+        assertThat(holds.active(renter)).isEmpty();
+        assertThatThrownBy(() -> checkout.pay(renter, quoteId, APPROVE))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.GONE));
     }
 
     @Test(groups = {"integration", "regression"})

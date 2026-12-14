@@ -35,8 +35,8 @@ public class BookingCancellationPostgisTest extends AbstractTransactionalTestNGS
 
     @Autowired JdbcClient jdbc;
     @Autowired StayQuotes quotes;
-    @Autowired ReservationHolds holds;
-    @Autowired DemoCheckout checkout;
+    @Autowired HoldService holds;
+    @Autowired BookingService checkout;
     @Autowired MockMvc mvc;
 
     private UUID listingId;
@@ -149,7 +149,16 @@ public class BookingCancellationPostgisTest extends AbstractTransactionalTestNGS
         mvc.perform(get(path, bookingId).with(user(RENTER).roles("RENTER")))
                 .andExpect(status().isOk());
 
-        UUID completedId = confirmBooking(RENTER, new StayDates(today.minusDays(2), today));
+        UUID completedId = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO reservation_holds (quote_id, renter, unit_id, check_in, check_out, currency,
+                    nightly_rate_grosz, expires_at, booking_status, payment_accepted_at)
+                VALUES (?, ?, ?, ?, ?, 'PLN', 25000, now(), 'CONFIRMED', now())
+                """).params(completedId, RENTER, listingId, today.minusDays(2), today).update();
+        jdbc.sql("""
+                INSERT INTO unit_calendar (id, unit_id, check_in, check_out, hold_id)
+                VALUES (?, ?, ?, ?, ?)
+                """).params(UUID.randomUUID(), listingId, today.minusDays(2), today, completedId).update();
         mvc.perform(get(path, completedId).with(user(RENTER).roles("RENTER")))
                 .andExpect(status().isNotFound());
     }
@@ -163,7 +172,7 @@ public class BookingCancellationPostgisTest extends AbstractTransactionalTestNGS
     private UUID authorizeBooking(String username, StayDates dates) {
         UUID quoteId = quotes.issue(listingId, dates).id();
         holds.accept(() -> username, quoteId);
-        checkout.pay(() -> username, quoteId, new DemoCheckout.Payment(DemoCheckout.Outcome.APPROVE));
+        checkout.pay(() -> username, quoteId, new BookingService.Payment(BookingService.Outcome.APPROVE));
         return quoteId;
     }
 }

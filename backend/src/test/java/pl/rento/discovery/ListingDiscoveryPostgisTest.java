@@ -11,6 +11,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.testng.annotations.Test;
 
 import pl.rento.testing.ListingFixture;
+import pl.rento.inventory.StayAdmission;
 import pl.rento.testing.PostgisIntegration;
 
 import static org.hamcrest.Matchers.hasItem;
@@ -68,6 +69,20 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
         mvc.perform(warsawSearch().param("checkIn", "2035-06-12"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Provide check-in and checkout in ascending order"));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void datedSearchNeedsAPriceAndRejectsPastArrivals() throws Exception {
+        UUID unpriced = ListingFixture.warsawStudio(null).insert(jdbc, "PUBLISHED");
+        var today = StayAdmission.today();
+
+        mvc.perform(warsawSearch()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.listings[*].id", hasItem(unpriced.toString())));
+        mvc.perform(warsawSearch().param("checkIn", today.toString()).param("checkOut", today.plusDays(2).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.listings[*].id", not(hasItem(unpriced.toString()))));
+        mvc.perform(warsawSearch().param("checkIn", today.minusDays(1).toString()).param("checkOut", today.plusDays(2).toString()))
+                .andExpect(status().isBadRequest());
     }
 
     @Test(groups = {"integration", "regression"})

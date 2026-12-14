@@ -1,6 +1,7 @@
 import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
+import { propertyDay } from './propertyDay'
 import { useEffect, useState, type SubmitEvent } from 'react'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -20,7 +21,7 @@ type Hold = components['schemas']['Hold']
 type PriceChanged = operations['acceptQuote']['responses'][412]['content']['application/problem+json']
 
 const pricingErrors: Partial<Record<number, string>> = {
-  400: 'Choose a valid check-in date and a later checkout date.',
+  400: 'Choose check-in today or later in Warsaw and a later checkout date.',
   404: 'Rental unavailable.',
   409: 'This rental is unavailable for those dates.',
   422: 'Price unavailable.',
@@ -62,7 +63,7 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
     const fields = new FormData(event.currentTarget)
     const nextCheckIn = String(fields.get('checkIn') ?? '')
     const nextCheckOut = String(fields.get('checkOut') ?? '')
-    if (!nextCheckIn || !nextCheckOut || nextCheckIn >= nextCheckOut) {
+    if (nextCheckIn < propertyDay() || !nextCheckOut || nextCheckIn >= nextCheckOut) {
       setFormState('invalid')
       return
     }
@@ -79,13 +80,13 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
     <section aria-labelledby="estimate-heading">
       <h2 id="estimate-heading">Stay estimate</h2>
       <form className="discovery-dates" onSubmit={applyDates}>
-        <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" maxDate="9999-12-31" withAsterisk
+        <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" minDate={propertyDay()} maxDate="9999-12-31" withAsterisk
           defaultValue={pickerDate(checkIn)} onChange={() => setFormState('editing')} />
         <DatePickerInput label="Checkout" placeholder="Select date" name="checkOut" maxDate="9999-12-31" withAsterisk
           defaultValue={pickerDate(checkOut)} onChange={() => setFormState('editing')} />
         <Button type="submit">Estimate stay</Button>
       </form>
-      {formState === 'invalid' && <Alert color="red">Choose both dates, with checkout after check-in.</Alert>}
+      {formState === 'invalid' && <Alert color="red">Choose check-in today or later in Warsaw and a later checkout date.</Alert>}
       <div aria-live="polite">
         {formState === 'applied' && estimate.isFetching && <p>Checking price and availability…</p>}
         {formState === 'applied' && estimate.isError && <Alert color="red">Could not load the stay estimate.</Alert>}

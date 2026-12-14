@@ -1,6 +1,7 @@
 import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
+import { propertyDay } from './propertyDay'
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
@@ -94,7 +95,7 @@ export function Discovery() {
 
   function applyDates(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!checkIn || !checkOut || checkIn >= checkOut) {
+    if (!checkIn || checkIn < propertyDay() || !checkOut || checkIn >= checkOut) {
       setDateError(true)
       return
     }
@@ -117,13 +118,13 @@ export function Discovery() {
     <section className="discovery" aria-label="Find a rental">
       <form className="discovery-dates" aria-label="Stay dates" onSubmit={applyDates}
         onReset={clearDates}>
-        <DatePickerInput label="Check-in" placeholder="Select date" maxDate="9999-12-31" withAsterisk
+        <DatePickerInput label="Check-in" placeholder="Select date" minDate={propertyDay()} maxDate="9999-12-31" withAsterisk
           value={checkIn} onChange={setCheckIn} />
         <DatePickerInput label="Checkout" placeholder="Select date" maxDate="9999-12-31" withAsterisk
           value={checkOut} onChange={setCheckOut} />
         <Button type="submit">Search dates</Button>
         <Button type="reset">Clear dates</Button>
-        {dateError && <Alert color="red" className="discovery-date-error">Choose both dates, with checkout after check-in.</Alert>}
+        {dateError && <Alert color="red" className="discovery-date-error">Choose check-in today or later in Warsaw and a later checkout date.</Alert>}
       </form>
       <div className="discovery-map" ref={container} aria-label="Rental map" hidden={mapUnavailable} />
       <div aria-live="polite">

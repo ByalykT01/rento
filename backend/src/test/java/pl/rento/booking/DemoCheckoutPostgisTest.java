@@ -33,13 +33,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @PostgisIntegration
 public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringContextTests {
     private static final String RENTER_USERNAME = "test-renter";
-    private static final DemoCheckout.Payment APPROVE = new DemoCheckout.Payment(DemoCheckout.Outcome.APPROVE);
+    private static final BookingService.Payment APPROVE = new BookingService.Payment(BookingService.Outcome.APPROVE);
     private final Principal renter = () -> RENTER_USERNAME;
 
     @Autowired JdbcClient jdbc;
     @Autowired StayQuotes quotes;
-    @Autowired ReservationHolds holds;
-    @Autowired DemoCheckout checkout;
+    @Autowired HoldService holds;
+    @Autowired BookingService checkout;
     @Autowired MockMvc mvc;
     @Autowired PrometheusMeterRegistry metrics;
 
@@ -66,8 +66,8 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
                                 """))
                 .andExpect(status().isPaymentRequired())
                 .andExpect(jsonPath("$.detail").value("Demo payment declined"));
-        assertThat(holds.active(renter)).extracting(ReservationHolds.Hold::quoteId).contains(quoteId);
-        assertThat(checkout.list(renter)).extracting(DemoCheckout.Booking::id).doesNotContain(quoteId);
+        assertThat(holds.active(renter)).extracting(HoldService.Hold::quoteId).contains(quoteId);
+        assertThat(checkout.list(renter)).extracting(BookingService.Booking::id).doesNotContain(quoteId);
 
         mvc.perform(put(endpoint, quoteId).with(renterAccount).with(csrf()).contentType(APPLICATION_JSON)
                         .content("""
@@ -88,7 +88,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
                                 """))
                 .andExpect(status().isGone())
                 .andExpect(jsonPath("$.detail").value("Hold expired"));
-        assertThat(checkout.list(renter)).extracting(DemoCheckout.Booking::id).doesNotContain(quoteId);
+        assertThat(checkout.list(renter)).extracting(BookingService.Booking::id).doesNotContain(quoteId);
     }
 
     @Test(groups = {"integration", "regression"})
@@ -101,7 +101,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
                                 """))
                 .andExpect(status().isNotFound());
 
-        assertThat(holds.active(renter)).extracting(ReservationHolds.Hold::quoteId).contains(quoteId);
+        assertThat(holds.active(renter)).extracting(HoldService.Hold::quoteId).contains(quoteId);
     }
 
     @Test(groups = {"integration", "regression"})
@@ -121,7 +121,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
         checkout.captureAuthorizedPayments();
 
         var booking = checkout.list(renter).getFirst();
-        assertThat(booking.status()).isEqualTo(DemoCheckout.BookingStatus.CONFIRMED);
+        assertThat(booking.status()).isEqualTo(BookingService.BookingStatus.CONFIRMED);
         assertThat(booking.totalGrosz()).isEqualTo(50_000);
         assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
         assertThat(jdbc.sql(acceptanceTime).param(quoteId).query(OffsetDateTime.class).optional()).isEqualTo(acceptedAt);
@@ -135,7 +135,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
 
         checkout.captureAuthorizedPayments();
 
-        assertThat(booking.status()).isEqualTo(DemoCheckout.BookingStatus.CONFIRMED);
+        assertThat(booking.status()).isEqualTo(BookingService.BookingStatus.CONFIRMED);
         assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
         assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?")
                 .param(quoteId).query(Integer.class).single()).isEqualTo(1);
@@ -176,14 +176,14 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
                 .param(listingId).update();
 
         var pending = checkout.pay(renter, quoteId, APPROVE);
-        assertThat(pending.status()).isEqualTo(DemoCheckout.BookingStatus.CAPTURE_PENDING);
+        assertThat(pending.status()).isEqualTo(BookingService.BookingStatus.CAPTURE_PENDING);
         assertThat(pending.totalGrosz()).isEqualTo(hold.totalGrosz()).isEqualTo(50_000);
         assertThat(pending.currency()).isEqualTo(hold.currency()).isEqualTo("PLN");
 
         checkout.captureAuthorizedPayments();
 
         var confirmed = checkout.list(renter).getFirst();
-        assertThat(confirmed.status()).isEqualTo(DemoCheckout.BookingStatus.CONFIRMED);
+        assertThat(confirmed.status()).isEqualTo(BookingService.BookingStatus.CONFIRMED);
         assertThat(confirmed.totalGrosz()).isEqualTo(pending.totalGrosz());
         assertThat(confirmed.currency()).isEqualTo(pending.currency());
     }
@@ -193,7 +193,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
         authorizePayment();
         checkout.captureAuthorizedPayments();
         var cancelled = checkout.cancel(renter, quoteId);
-        assertThat(cancelled.status()).isEqualTo(DemoCheckout.BookingStatus.CANCELLED);
+        assertThat(cancelled.status()).isEqualTo(BookingService.BookingStatus.CANCELLED);
 
         assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(cancelled);
         checkout.captureAuthorizedPayments();
@@ -205,7 +205,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
 
     @Test(groups = {"integration", "regression"})
     public void ownerSeesBookingOnlyAfterCapture() throws Exception {
-        assertThat(authorizePayment().status()).isEqualTo(DemoCheckout.BookingStatus.CAPTURE_PENDING);
+        assertThat(authorizePayment().status()).isEqualTo(BookingService.BookingStatus.CAPTURE_PENDING);
         ownerBookings("test-owner").andExpect(status().isOk()).andExpect(content().json("[]"));
 
         checkout.captureAuthorizedPayments();
@@ -225,7 +225,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
         ownerBookings("other-owner").andExpect(status().isNotFound());
     }
 
-    private DemoCheckout.Booking authorizePayment() {
+    private BookingService.Booking authorizePayment() {
         holds.accept(renter, quoteId);
         return checkout.pay(renter, quoteId, APPROVE);
     }

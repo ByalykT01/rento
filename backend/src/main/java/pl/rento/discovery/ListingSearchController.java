@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import pl.rento.inventory.ListingAvailability;
+import pl.rento.inventory.StayAdmission;
 import pl.rento.inventory.StayDates;
 
 @RestController
@@ -43,7 +44,12 @@ class ListingSearchController {
         var parameters = new ArrayList<Object>(List.of(west, south, east, north));
         String availability = "";
         if (dates != null) {
-            availability = "AND NOT " + ListingAvailability.BLOCK_EXISTS;
+            StayAdmission.requireBookable(dates);
+            availability = """
+                    AND EXISTS (SELECT 1 FROM listing_units u
+                        WHERE u.listing_id = listings.id AND u.nightly_rate_grosz IS NOT NULL)
+                    AND NOT
+                    """ + ListingAvailability.BLOCK_EXISTS;
             parameters.add(dates.checkIn());
             parameters.add(dates.checkOut());
         }
