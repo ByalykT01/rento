@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.codeborne.selenide.SelenideConfig;
@@ -33,9 +34,7 @@ import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
 import static com.codeborne.selenide.Condition.visible;
-import static java.time.Duration.ofSeconds;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static pl.rento.smoke.SmokeDeployment.BASE_URL;
 
 public class BrowserDiscoverySmokeIT {
@@ -56,20 +55,24 @@ public class BrowserDiscoverySmokeIT {
         discovery.pin("Riverside apartment").shouldBe(visible);
 
         try (var network = new Network(browser.getWebDriver())) {
-            var requests = new LinkedBlockingQueue<String>();
+            var firstRequest = new LinkedBlockingQueue<String>();
+            var heldFirstRequest = new AtomicBoolean();
             network.onBeforeRequestSent(event -> {
-                if (event.isBlocked()) requests.add(event.getRequest().getRequestId());
+                if (!event.isBlocked()) return;
+                String request = event.getRequest().getRequestId();
+                if (heldFirstRequest.compareAndSet(false, true)) {
+                    firstRequest.add(request);
+                } else {
+                    // The animated zoom can issue another search before the map settles.
+                    respondToViewport(network, request, "Latest viewport listing");
+                }
             });
             interceptSearch(network);
 
             zoom.click();
-            String earlier = requests.poll(5, TimeUnit.SECONDS);
+            String earlier = firstRequest.poll(5, TimeUnit.SECONDS);
             assertThat(earlier).isNotNull();
             zoom.click();
-            await().pollInSameThread().atMost(ofSeconds(5)).until(() -> {
-                String later = requests.poll();
-                return later != null && !later.equals(earlier) && respondToViewport(network, later, "Latest viewport listing");
-            });
             discovery.pin("Latest viewport listing").shouldBe(visible);
             resultLink("Latest viewport listing").shouldBe(visible);
 
@@ -185,13 +188,11 @@ public class BrowserDiscoverySmokeIT {
                 .body(new BytesValue(BytesValue.Type.STRING, body)));
     }
 
-    private boolean respondToViewport(Network network, String request, String title) {
+    private void respondToViewport(Network network, String request, String title) {
         try {
             respond(network, request, 200, result(title));
-            return true;
         } catch (BiDiException aborted) {
             assertThat(aborted.getMessage()).containsIgnoringCase("no such request");
-            return false;
         }
     }
 
