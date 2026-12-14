@@ -1,0 +1,12 @@
+route:
+  receiver: staging-operations
+  group_by: [alertname, instance]
+  group_wait: 15s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  - name: staging-operations
+    webhook_configs:
+      - url_file: /run/secrets/rento-alert-webhook-url
+        send_resolved: true

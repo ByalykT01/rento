@@ -9,3 +9,12 @@ groups:
         expr: rento_payment_pending_missing_timestamps > 0
         annotations:
           summary: A pending demo payment has no acceptance timestamp.
+      - alert: RentoMetricsUnreachable
+        expr: up{job="rento"} == 0
+        for: 30s
+        annotations:
+          summary: Prometheus cannot scrape Rento.
+      - alert: RentoPaymentMetricMissing
+        expr: absent_over_time(rento_payment_pending_oldest_seconds{job="rento"}[2m])
+        annotations:
+          summary: Rento has emitted no pending payment age metric for two minutes.

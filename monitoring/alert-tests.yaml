@@ -1,0 +1,59 @@
+rule_files:
+  - payment-alerts.yaml
+  - external-alerts.yaml
+
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'up{job="rento",instance="app"}'
+        values: '1 1 1 1 1 1 1 1 1 1'
+      - series: 'probe_success{job="rento-status",instance="https://stage.test/api/status"}'
+        values: '1 0 0 0 0 1 1 1 1 1'
+      - series: 'up{job="rento-status",instance="https://stage.test/api/status"}'
+        values: '1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: RentoExternalStatusUnavailable
+        exp_alerts:
+          - exp_labels:
+              instance: https://stage.test/api/status
+              job: rento-status
+            exp_annotations:
+              summary: Rento's private HTTPS status check is unavailable.
+      - eval_time: 90s
+        alertname: RentoExternalStatusUnavailable
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: RentoPaymentMetricMissing
+        exp_alerts:
+          - exp_labels:
+              job: rento
+            exp_annotations:
+              summary: Rento has emitted no pending payment age metric for two minutes.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="rento",instance="app"}'
+        values: '1 0 0 0 0 1 1'
+      - series: 'rento_payment_pending_oldest_seconds{job="rento",instance="app"}'
+        values: '0 20 55 65 80 0 0'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: RentoMetricsUnreachable
+        exp_alerts:
+          - exp_labels:
+              instance: app
+              job: rento
+            exp_annotations:
+              summary: Prometheus cannot scrape Rento.
+      - eval_time: 45s
+        alertname: RentoPaymentConfirmationStalled
+        exp_alerts:
+          - exp_labels:
+              instance: app
+              job: rento
+            exp_annotations:
+              summary: A demo payment has waited over 60 seconds for confirmation.
+      - eval_time: 90s
+        alertname: RentoPaymentConfirmationStalled
+        exp_alerts: []
