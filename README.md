@@ -48,6 +48,10 @@ If Chrome or Chromium is installed in a custom location, pass `-Dselenide.browse
 
 For API changes, agree on the domain rule and its examples first. Then update the [OpenAPI contract](docs/rento.openapi.yaml) before changing the HTTP implementation. Run `npm run api:generate --prefix web` and include the generated TypeScript declarations with the change. Frontend API calls go through the shared Axios client in `web/src/api.ts`. Keep booking rules in the application and inventory constraints in PostgreSQL. The container build checks that the declarations match the contract, and the smoke tests validate live responses against it.
 
+## Private staging
+
+The [operator runbook](ops/STAGING.md) covers individual accounts, WAL archiving, backup scheduling, isolated restore and external alerting.
+
 ## License
 
 Source code is [MIT licensed](LICENSE). The original README and demo privacy notice prose, and the fictional listing data, are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit Taras Byalyk, link to the license, and indicate changes when sharing.
