@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")"
+./staging exec -T --user postgres db pgbackrest --stanza=rento check
+exec ./staging exec -T --user postgres db pgbackrest --stanza=rento --type=full backup

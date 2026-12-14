@@ -1,0 +1,31 @@
+# Use with compose.yaml. Supply an operator-managed environment and secret files.
+name: rento-staging
+
+services:
+  app:
+    environment:
+      SPRING_PROFILES_ACTIVE: private-staging
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
+      RENTO_STAGING_ACCOUNTS_FILE: /run/rento/accounts
+      MANAGEMENT_SERVER_PORT: 8081
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: prometheus
+    ports:
+      - "127.0.0.1:${RENTO_MANAGEMENT_PORT:-8081}:8081"
+    volumes:
+      - ${RENTO_STAGING_ACCOUNTS_FILE:?Set RENTO_STAGING_ACCOUNTS_FILE}:/run/rento/accounts:ro
+
+  db:
+    image: rento-postgis-backup:17-3.6
+    build:
+      context: .
+      dockerfile: Dockerfile.postgis
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300
+      - -c
+      - archive_command=pgbackrest --stanza=rento archive-push %p
+    volumes:
+      - ${RENTO_PGBACKREST_CONFIG:?Set RENTO_PGBACKREST_CONFIG}:/etc/pgbackrest/pgbackrest.conf:ro

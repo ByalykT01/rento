@@ -1,0 +1,16 @@
+[global]
+repo1-type=s3
+repo1-path=/rento/staging
+repo1-s3-bucket=REPLACE_BUCKET
+repo1-s3-endpoint=REPLACE_ENDPOINT
+repo1-s3-region=REPLACE_REGION
+repo1-s3-key=REPLACE_KEY
+repo1-s3-key-secret=REPLACE_SECRET
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=REPLACE_CIPHER_SECRET
+repo1-retention-full=7
+log-level-file=off
+
+[rento]
+pg1-path=/var/lib/postgresql/data
+pg1-user=rento
