@@ -17,7 +17,7 @@ import pl.rento.inventory.ListingAvailability;
 import pl.rento.inventory.StayDates;
 
 @Service
-@Profile("local-owner")
+@Profile({"local-owner", "private-staging"})
 class OwnerCalendar {
     private final OwnerListingRepository listings;
     private final JdbcTemplate jdbc;

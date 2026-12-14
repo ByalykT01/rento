@@ -19,7 +19,7 @@ import pl.rento.booking.BookingService.BookingLocation;
 import pl.rento.booking.BookingService.Payment;
 
 @RestController
-@Profile("local-renter")
+@Profile({"local-renter", "private-staging"})
 @RequestMapping("/api/renter/bookings")
 class DemoCheckout {
     private final BookingService service;

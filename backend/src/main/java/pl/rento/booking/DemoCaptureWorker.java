@@ -6,7 +6,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
-@Profile("local-renter")
+@Profile({"local-renter", "private-staging"})
 @ConditionalOnProperty(name = "rento.demo.capture.enabled", havingValue = "true", matchIfMissing = true)
 class DemoCaptureWorker {
     private final BookingService checkout;

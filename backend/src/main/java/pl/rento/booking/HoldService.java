@@ -23,7 +23,7 @@ import pl.rento.inventory.StayDates;
 import pl.rento.inventory.StayPricing;
 
 @Service
-@Profile("local-renter")
+@Profile({"local-renter", "private-staging"})
 class HoldService {
     private final JdbcClient jdbc;
     private final StayPricing pricing;

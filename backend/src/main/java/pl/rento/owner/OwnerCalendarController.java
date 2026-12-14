@@ -21,7 +21,7 @@ import pl.rento.owner.OwnerCalendar.Block;
 import pl.rento.owner.OwnerCalendar.ConfirmedStay;
 
 @RestController
-@Profile("local-owner")
+@Profile({"local-owner", "private-staging"})
 @RequestMapping("/api/owner/listings/{id}")
 class OwnerCalendarController {
     private final OwnerCalendar service;

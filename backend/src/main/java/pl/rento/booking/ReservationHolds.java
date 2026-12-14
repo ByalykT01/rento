@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import pl.rento.booking.HoldService.Hold;
 
 @RestController
-@Profile("local-renter")
+@Profile({"local-renter", "private-staging"})
 @RequestMapping("/api/renter/holds")
 class ReservationHolds {
     private final HoldService service;

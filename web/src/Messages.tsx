@@ -14,6 +14,7 @@ type OutgoingMessage = { id: string; body: string }
 export function Messages({ conversationId }: { conversationId?: string }) {
   const inbox = useQuery<Inbox | null>({
     queryKey: ['inbox'],
+    gcTime: 0,
     retry: false,
     refetchInterval: query => query.state.data === null ? false : 5000,
     queryFn: async ({ signal }) => {
@@ -32,7 +33,7 @@ export function Messages({ conversationId }: { conversationId?: string }) {
       {inbox.isPending && <p role="status">Loading conversations…</p>}
       {inbox.isError && <Alert color="red">Could not load your conversations.</Alert>}
       {inbox.data === null && <a href="/login">Sign in to see messages</a>}
-      {inbox.data && <>
+      {inbox.isSuccess && inbox.data && <>
         {inbox.data.conversations.length === 0 && <p>You have no conversations yet.</p>}
         {inbox.data.conversations.length > 0 && <nav aria-label="Conversations"><ul>
           {inbox.data.conversations.map(conversation => (

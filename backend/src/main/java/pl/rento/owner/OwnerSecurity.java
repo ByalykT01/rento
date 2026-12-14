@@ -32,12 +32,17 @@ class OwnerSecurity {
     @Bean
     SecurityFilterChain security(HttpSecurity http, Environment environment,
                                  @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) throws Exception {
-        boolean localOwner = environment.matchesProfiles("local-owner");
-        boolean localRenter = environment.matchesProfiles("local-renter");
+        boolean staging = environment.matchesProfiles("private-staging");
+        boolean ownerEnabled = staging || environment.matchesProfiles("local-owner");
+        boolean renterEnabled = staging || environment.matchesProfiles("local-renter");
         http.authorizeHttpRequests(requests -> requests
                 .requestMatchers("/api/owner/**").hasRole("OWNER")
                 .requestMatchers("/api/renter/**").hasRole("RENTER")
                 .requestMatchers("/api/conversations", "/api/conversations/**").hasAnyRole("OWNER", "RENTER")
+                .requestMatchers(HttpMethod.GET, "/api/status", "/api/listings", "/api/listings/{id}",
+                        "/api/listings/{id}/stay-estimate", "/api/stay-quotes/{id}").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/listings/{id}/stay-quotes").permitAll()
+                .requestMatchers("/api/**").denyAll()
                 .anyRequest().permitAll());
         var paths = PathPatternRequestMatcher.withDefaults();
         var api = paths.matcher("/api/**");
@@ -53,11 +58,11 @@ class OwnerSecurity {
                 .accessDeniedHandler(denied)
                 .defaultAuthenticationEntryPointFor(
                         (request, response, cause) -> writeProblem(resolver, request, response,
-                                localOwner ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
+                                ownerEnabled ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
                         paths.matcher("/api/owner/**"))
                 .defaultAuthenticationEntryPointFor(
                         (request, response, cause) -> writeProblem(resolver, request, response,
-                                localRenter ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
+                                renterEnabled ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND),
                         paths.matcher("/api/renter/**"))
                 .defaultAuthenticationEntryPointFor(
                         (request, response, cause) -> writeProblem(resolver, request, response, HttpStatus.UNAUTHORIZED),
@@ -66,14 +71,14 @@ class OwnerSecurity {
         // Quote requests are anonymous and consume JSON. They use no authority from the owner's session.
         http.csrf(csrf -> csrf.ignoringRequestMatchers(
                 PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/listings/{id}/stay-quotes")));
-        if (localOwner || localRenter) {
+        if (ownerEnabled || renterEnabled) {
             var ownerHome = new SimpleUrlAuthenticationSuccessHandler("/owner");
             var renterHome = new SimpleUrlAuthenticationSuccessHandler("/");
             http.formLogin(login -> login.successHandler((request, response, auth) -> {
                 var home = auth.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_OWNER")) ? ownerHome : renterHome;
                 home.onAuthenticationSuccess(request, response, auth);
             }));
-            http.logout(logout -> logout.logoutSuccessUrl(localRenter ? "/" : "/owner"));
+            http.logout(logout -> logout.logoutSuccessUrl(renterEnabled ? "/" : "/owner"));
         }
         return http.build();
     }
@@ -86,7 +91,7 @@ class OwnerSecurity {
     }
 
     @Bean
-    @Profile({"local-owner", "local-renter"})
+    @Profile("(local-owner | local-renter) & !private-staging")
     UserDetailsService demoAccounts(Environment environment) {
         var accounts = new ArrayList<UserDetails>();
         if (environment.matchesProfiles("local-owner")) accounts.add(account(environment, "OWNER"));

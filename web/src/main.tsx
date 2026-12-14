@@ -73,6 +73,9 @@ const messagesRoute = createRoute({
 })
 const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute, detailsRoute, ownerRoute, messagesRoute]) })
 const queryClient = new QueryClient()
+window.addEventListener('pageshow', event => {
+  if (event.persisted) window.location.reload()
+})
 const colorSchemeManager: MantineColorSchemeManager = {
   get: defaultColorScheme => defaultColorScheme,
   set: () => {},

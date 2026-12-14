@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@Profile("local-renter")
+@Profile({"local-renter", "private-staging"})
 public class RenterSessionController {
     @GetMapping("/api/renter/session")
     Session session(Principal principal, CsrfToken csrf) {

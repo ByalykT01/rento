@@ -20,7 +20,7 @@ import pl.rento.owner.OwnerListingsService.Draft;
 import pl.rento.owner.OwnerListingsService.Listing;
 
 @RestController
-@Profile("local-owner")
+@Profile({"local-owner", "private-staging"})
 @RequestMapping("/api/owner/listings")
 class OwnerListingsController {
     private final OwnerListingsService service;

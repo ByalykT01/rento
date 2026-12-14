@@ -16,7 +16,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 @Component
-@Profile("local-renter")
+@Profile({"local-renter", "private-staging"})
 class DemoCheckoutTelemetry {
     private final SdkTracerProvider provider;
 

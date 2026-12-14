@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 @Component
-@Profile("local-renter")
+@Profile({"local-renter", "private-staging"})
 class PendingPaymentMetrics implements MeterBinder {
     private final JdbcClient jdbc;
 

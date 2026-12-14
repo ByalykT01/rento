@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 import pl.rento.inventory.StayAdmission;
 
 @Service
-@Profile("local-renter")
+@Profile({"local-renter", "private-staging"})
 class BookingService {
     private final JdbcClient jdbc;
     private final ApplicationEventPublisher events;
