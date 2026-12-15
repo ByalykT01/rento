@@ -526,6 +526,32 @@ paths:
               schema: { $ref: '#/components/schemas/Inbox' }
         '401': { $ref: '#/components/responses/Error401' }
         '403': { $ref: '#/components/responses/Error403' }
+  /api/conversations/{id}/read:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    put:
+      operationId: markConversationRead
+      summary: Mark messages through a displayed sequence as read for the caller
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [throughSequence]
+              properties:
+                throughSequence: { type: integer, format: int64, minimum: 0 }
+            example: { throughSequence: 12 }
+      responses:
+        '204':
+          description: The read position advanced or already covered the sequence
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
   /api/conversations/{id}/events:
     parameters:
       - $ref: '#/components/parameters/id'
@@ -740,6 +766,14 @@ components:
         listingId: { type: string, format: uuid }
         listingTitle: { type: string }
         contact: { type: string, description: Username of the other participant }
+    InboxConversation:
+      allOf:
+        - $ref: '#/components/schemas/Conversation'
+        - type: object
+          required: [readThrough, hasUnread]
+          properties:
+            readThrough: { type: integer, format: int64, minimum: 0 }
+            hasUnread: { type: boolean, description: A message from the other participant follows the read position. }
     Inbox:
       type: object
       required: [session, conversations]
@@ -747,7 +781,7 @@ components:
         session: { $ref: '#/components/schemas/Session' }
         conversations:
           type: array
-          items: { $ref: '#/components/schemas/Conversation' }
+          items: { $ref: '#/components/schemas/InboxConversation' }
     ConversationMessage:
       type: object
       required: [sequence, body, sentAt, own]

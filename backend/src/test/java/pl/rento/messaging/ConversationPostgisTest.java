@@ -185,6 +185,58 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
                 .andExpect(jsonPath("$[0].body").value(maximum));
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void readPositionIsPrivateMonotonicAndIndependentOfSending() throws Exception {
+        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        UUID firstSend = UUID.randomUUID();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(message(conversation, firstSend, "First").with(user(RENTER).roles("RENTER")).with(csrf()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.sequence").value(1));
+        }
+        assertUnread(OWNER, "OWNER", true, 0);
+        assertUnread(RENTER, "RENTER", false, 0);
+
+        mvc.perform(message(conversation, UUID.randomUUID(), "Second").with(user(RENTER).roles("RENTER")).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(read(conversation, 1).with(user(OWNER).roles("OWNER")).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertUnread(OWNER, "OWNER", true, 1);
+        mvc.perform(read(conversation, 2).with(user(OWNER).roles("OWNER")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(read(conversation, 1).with(user(OWNER).roles("OWNER")).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertUnread(OWNER, "OWNER", false, 2);
+
+        mvc.perform(message(conversation, UUID.randomUUID(), "Reply").with(user(OWNER).roles("OWNER")).with(csrf()))
+                .andExpect(status().isOk());
+        assertUnread(OWNER, "OWNER", false, 2);
+        assertUnread(RENTER, "RENTER", true, 0);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void readPositionRequiresAuthorizationAndAValidSequence() throws Exception {
+        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        mvc.perform(read(conversation, 0).with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(read(conversation, 0).with(user(OWNER).roles("OWNER"))).andExpect(status().isForbidden());
+        mvc.perform(read(conversation, 0).with(user("other").roles("RENTER")).with(csrf()))
+                .andExpect(status().isNotFound());
+        for (long invalid : new long[]{-1, 1}) {
+            mvc.perform(read(conversation, invalid).with(user(OWNER).roles("OWNER")).with(csrf()))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    private void assertUnread(String username, String role, boolean unread, long readThrough) throws Exception {
+        mvc.perform(get(INBOX).with(user(username).roles(role))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.conversations[0].hasUnread").value(unread))
+                .andExpect(jsonPath("$.conversations[0].readThrough").value(readThrough));
+    }
+
+    private MockHttpServletRequestBuilder read(String conversation, long sequence) {
+        return put("/api/conversations/{id}/read", conversation).contentType(APPLICATION_JSON)
+                .content(JsonMapper.shared().createObjectNode().put("throughSequence", sequence).toString());
+    }
+
     private String open(UUID listing) throws Exception {
         String response = mvc.perform(put(OPEN, listing).with(user(RENTER).roles("RENTER")).with(csrf()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

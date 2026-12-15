@@ -21,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import pl.rento.messaging.Conversations.Conversation;
+import pl.rento.messaging.Conversations.InboxConversation;
 import pl.rento.messaging.Conversations.Message;
 
 @RestController
@@ -68,7 +69,15 @@ class ConversationController {
         return conversations.send(id, principal.getName(), clientMessageId, body.body());
     }
 
-    record Inbox(Session session, List<Conversation> conversations) {}
+    @PutMapping(path = "/api/conversations/{id}/read", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> markRead(@PathVariable UUID id, @RequestBody ReadPosition body, Principal principal) {
+        conversations.markRead(id, principal.getName(), body.throughSequence());
+        return ResponseEntity.noContent().build();
+    }
+
+    record Inbox(Session session, List<InboxConversation> conversations) {}
+
+    record ReadPosition(Long throughSequence) {}
 
     record Session(String username, String csrfHeader, String csrfToken) {}
 

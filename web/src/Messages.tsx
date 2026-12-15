@@ -6,14 +6,16 @@ import { api, isSuccess } from './api'
 import type { components } from './api.generated'
 
 type Session = components['schemas']['Session']
-type Conversation = components['schemas']['Conversation']
+type Conversation = components['schemas']['InboxConversation']
 type Message = components['schemas']['ConversationMessage']
 type Inbox = components['schemas']['Inbox']
 type OutgoingMessage = { id: string; body: string }
 
+const inboxKey = ['inbox']
+
 export function Messages({ conversationId }: { conversationId?: string }) {
   const inbox = useQuery<Inbox | null>({
-    queryKey: ['inbox'],
+    queryKey: inboxKey,
     gcTime: 0,
     retry: false,
     refetchInterval: query => query.state.data === null ? false : 5000,
@@ -40,7 +42,7 @@ export function Messages({ conversationId }: { conversationId?: string }) {
             <li key={conversation.id}>
               <Link to="/messages" search={{ conversation: conversation.id }}
                 aria-current={conversation.id === conversationId ? 'page' : undefined}>
-                {conversation.listingTitle} · {conversation.contact}
+                {conversation.listingTitle} · {conversation.contact}{conversation.hasUnread && ' · Unread'}
               </Link>
             </li>
           ))}
@@ -111,6 +113,14 @@ function Thread({ conversation, session }: { conversation: Conversation; session
     stream.addEventListener('messages-changed', refresh)
     return () => stream.close()
   }, [client, conversation.id, key])
+  const markRead = useMutation({
+    mutationFn: async (sequence: number) => {
+      const response = await api.markConversationRead(conversation.id, sequence, session)
+      if (!isSuccess(response.status)) throw new Error('Could not mark messages as read.')
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey: inboxKey }),
+  })
+  const latest = history.data?.at(-1)?.sequence
   const send = useMutation({
     mutationFn: async (message: OutgoingMessage) => {
       const response = await api.sendMessage(conversation.id, message.id, { body: message.body }, session)
@@ -152,6 +162,10 @@ function Thread({ conversation, session }: { conversation: Conversation; session
           </li>
         ))}
       </ol>}
+      {conversation.hasUnread && latest !== undefined && latest > conversation.readThrough &&
+        <Button type="button" variant="default" loading={markRead.isPending}
+          title="Includes messages on earlier pages" onClick={() => markRead.mutate(latest)}>Mark as read</Button>}
+      {markRead.isError && <Alert color="red">Could not mark messages as read. Try again.</Alert>}
       <form onSubmit={submit}>
         <Textarea label="Message" value={draft} maxLength={2000}
           disabled={send.isPending} onChange={event => setDraft(event.currentTarget.value)} />

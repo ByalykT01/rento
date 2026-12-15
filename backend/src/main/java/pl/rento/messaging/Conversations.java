@@ -39,15 +39,41 @@ class Conversations {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing owner unavailable"));
     }
 
-    List<Conversation> inbox(String username) {
+    List<InboxConversation> inbox(String username) {
         return jdbc.sql("""
-                SELECT c.id, c.listing_id, l.title AS listing_title,
-                       CASE WHEN c.owner_username = :username THEN c.renter_username ELSE c.owner_username END AS contact
-                FROM conversations c JOIN listings l ON l.id = c.listing_id
-                WHERE %s ORDER BY c.updated_at DESC, c.id
+                WITH inbox AS (
+                    SELECT c.id, c.listing_id, l.title AS listing_title, c.updated_at,
+                           CASE WHEN c.owner_username = :username THEN c.renter_username
+                                ELSE c.owner_username END AS contact,
+                           CASE WHEN c.owner_username = :username THEN c.owner_read_through
+                                ELSE c.renter_read_through END AS read_through
+                    FROM conversations c JOIN listings l ON l.id = c.listing_id WHERE %s
+                )
+                SELECT i.id, i.listing_id, i.listing_title, i.contact, i.read_through,
+                       EXISTS (SELECT 1 FROM conversation_messages m WHERE m.conversation_id = i.id
+                               AND m.sequence > i.read_through AND m.sender_username = i.contact) AS has_unread
+                FROM inbox i ORDER BY i.updated_at DESC, i.id
                 """.formatted(MEMBERSHIP))
                 .param("username", username)
-                .query(Conversation.class).list();
+                .query(InboxConversation.class).list();
+    }
+
+    @Transactional
+    void markRead(UUID id, String username, Long through) {
+        long last = jdbc.sql("SELECT c.last_sequence FROM conversations c WHERE c.id = :id AND "
+                        + MEMBERSHIP + " FOR UPDATE")
+                .param("id", id).param("username", username).query(Long.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation unavailable"));
+        if (through == null || through < 0 || through > last) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Read position is outside the conversation");
+        }
+        jdbc.sql("""
+                UPDATE conversations SET owner_read_through = CASE WHEN owner_username = :username
+                    THEN greatest(owner_read_through, :through) ELSE owner_read_through END,
+                    renter_read_through = CASE WHEN renter_username = :username
+                    THEN greatest(renter_read_through, :through) ELSE renter_read_through END
+                WHERE id = :id
+                """).param("id", id).param("username", username).param("through", through).update();
     }
 
     List<Message> history(UUID id, String username, Long after, Long before) {
@@ -129,6 +155,9 @@ class Conversations {
     }
 
     record Conversation(UUID id, UUID listingId, String listingTitle, String contact) {}
+
+    record InboxConversation(UUID id, UUID listingId, String listingTitle, String contact,
+                             long readThrough, boolean hasUnread) {}
 
     record Message(long sequence, String body, OffsetDateTime sentAt, boolean own) {}
 

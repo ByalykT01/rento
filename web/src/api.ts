@@ -44,6 +44,8 @@ export const api = {
   openConversation: (listingId: string, session: Schema['Session']) =>
     http.put<Schema['Conversation']>(`/api/renter/conversations/${encodeURIComponent(listingId)}`, undefined, csrf(session)),
   inbox: (signal: AbortSignal) => http.get<Schema['Inbox']>('/api/conversations', { signal }),
+  markConversationRead: (id: string, throughSequence: number, session: Schema['Session']) =>
+    http.put<void>(`${conversation(id)}/read`, { throughSequence }, csrf(session)),
   conversationEventsUrl: (id: string) => `${conversation(id)}/events`,
   messages: (id: string, params: operations['readMessages']['parameters']['query'], signal?: AbortSignal) =>
     http.get<Schema['ConversationMessage'][]>(messages(id), { params, signal }),

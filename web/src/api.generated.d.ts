@@ -421,6 +421,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conversations/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark messages through a displayed sequence as read for the caller */
+        put: operations["markConversationRead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{id}/events": {
         parameters: {
             query?: never;
@@ -558,9 +577,15 @@ export interface components {
             /** @description Username of the other participant */
             contact: string;
         };
+        InboxConversation: components["schemas"]["Conversation"] & {
+            /** Format: int64 */
+            readThrough: number;
+            /** @description A message from the other participant follows the read position. */
+            hasUnread: boolean;
+        };
         Inbox: {
             session: components["schemas"]["Session"];
-            conversations: components["schemas"]["Conversation"][];
+            conversations: components["schemas"]["InboxConversation"][];
         };
         ConversationMessage: {
             /** Format: int64 */
@@ -1496,6 +1521,42 @@ export interface operations {
             };
             401: components["responses"]["Error401"];
             403: components["responses"]["Error403"];
+        };
+    };
+    markConversationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "throughSequence": 12
+                 *     }
+                 */
+                "application/json": {
+                    /** Format: int64 */
+                    throughSequence: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The read position advanced or already covered the sequence */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
         };
     };
     subscribeToConversation: {
