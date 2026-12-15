@@ -526,7 +526,10 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Problem: {
-            /** Format: uri-reference */
+            /**
+             * Format: uri-reference
+             * @default about:blank
+             */
             type: string;
             status: number;
             title?: string;
@@ -822,12 +825,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Dates unavailable */
+            /** @description The requested dates are already blocked. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description Request body must be JSON */
             415: {
@@ -933,12 +938,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Dates unavailable */
+            /** @description The requested dates are already blocked. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             /** @description Quote no longer usable, including after its check-in day has passed in Warsaw. Request a fresh quote. */
             410: {

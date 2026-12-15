@@ -11,6 +11,7 @@ import java.util.stream.IntStream;
 
 import com.codeborne.selenide.SelenideConfig;
 import com.codeborne.selenide.SelenideDriver;
+import org.openqa.selenium.WindowType;
 import org.openqa.selenium.bidi.module.Network;
 import org.openqa.selenium.bidi.network.AddInterceptParameters;
 import org.openqa.selenium.bidi.network.ContinueRequestParameters;
@@ -60,7 +61,12 @@ public class BrowserSmokeIT {
 
     @Test(groups = "smoke")
     public void mapLoadsBundledWarsawDataAndOpensListing() throws Exception {
-        String title = "Riverside apartment";
+        String title = "Isolated map pin " + UUID.randomUUID();
+        var owner = deployment.signIn(deployment.owner);
+        String listing = requestAs(owner).contentType(JSON).body(Map.of(
+                "title", title, "longitude", 21.071, "latitude", 52.211, "nightlyRatePln", 250))
+                .post("/api/owner/listings").then().statusCode(201).extract().path("id");
+        deployment.setPublication(owner, listing, true).then().statusCode(200);
         try (var network = new Network(browser.getAndCheckWebDriver())) {
             var mapStatus = new CompletableFuture<Integer>();
             network.onResponseCompleted(event -> {
@@ -77,6 +83,8 @@ public class BrowserSmokeIT {
 
             discovery.pin(title).click();
             renter.listingHeading().shouldHave(exactText(title));
+        } finally {
+            deployment.setPublication(owner, listing, false).then().statusCode(200);
         }
     }
 
@@ -150,12 +158,41 @@ public class BrowserSmokeIT {
             network.removeIntercept(intercept);
         }
         var inbox = browser.$("[aria-label='Conversations'] [aria-current='page']");
+        var markRead = browser.$$("button").findBy(exactText("Mark as read"));
         inbox.shouldHave(text("Unread"));
-        browser.$$("button").findBy(exactText("Mark as read")).click();
+        try (var network = new Network(browser.getWebDriver())) {
+            network.onBeforeRequestSent(event -> {
+                if (event.isBlocked()) network.failRequest(event.getRequest().getRequestId());
+            });
+            String intercept = network.addIntercept(new AddInterceptParameters(InterceptPhase.BEFORE_REQUEST_SENT)
+                    .urlPattern(new UrlPattern().pathname("/api/conversations/" + conversation + "/read")));
+            markRead.click();
+            browser.$("main").shouldHave(text("Could not mark messages as read."));
+            inbox.shouldHave(text("Unread"));
+            network.removeIntercept(intercept);
+        }
+
+        var driver = browser.getWebDriver();
+        String original = driver.getWindowHandle();
+        driver.switchTo().newWindow(WindowType.TAB);
+        String otherTab = driver.getWindowHandle();
+        browser.open("/messages?conversation=" + conversation);
+        inbox.shouldHave(text("Unread"));
+        driver.switchTo().window(original);
+        markRead.click();
+        inbox.shouldNotHave(text("Unread"));
+        driver.switchTo().window(otherTab);
         inbox.shouldNotHave(text("Unread"));
         browser.refresh();
-        inbox.shouldNotHave(text("Unread"));
         history.shouldHave(exactTexts(messages.subList(52, 102).toArray(String[]::new)));
+
+        browser.open("/logout");
+        browser.$("button[type=submit]").click();
+        browser.$$("a").findBy(exactText("Sign in as a renter")).shouldBe(visible);
+        renter.signIn(deployment.renter);
+        browser.open("/messages?conversation=" + conversation);
+        inbox.shouldBe(visible).shouldNotHave(text("Unread"));
+        browser.$("[aria-label='Message history'] li strong").shouldHave(exactText("You"));
     }
 
     private void setBrowserOffline(boolean offline) {

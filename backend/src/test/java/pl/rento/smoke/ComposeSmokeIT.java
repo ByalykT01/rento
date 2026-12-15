@@ -160,7 +160,8 @@ public class ComposeSmokeIT {
                 .get("/api/listings").then().statusCode(200).extract().response();
         var publicPin = publicResults.jsonPath().<Map<String, Object>>getList("listings").stream()
                 .filter(row -> listingId.equals(row.get("id"))).findFirst().orElseThrow();
-        assertThat(publicPin).containsOnlyKeys("id", "title", "longitude", "latitude");
+        assertThat(publicPin).containsOnlyKeys("id", "title", "longitude", "latitude", "price");
+        assertThat(publicPin.get("price")).isNull();
         assertThat(((Number) publicPin.get("longitude")).doubleValue()).isCloseTo(21.0125, within(0.000002));
         assertThat(request().get("/api/listings/{id}", listingId).asString())
                 .doesNotContain("privateLocation", "Fictional 9, Warsaw");
@@ -175,6 +176,15 @@ public class ComposeSmokeIT {
                 .post(ISSUE_QUOTE, listingId);
         assertContractResponse(issued, ISSUE_QUOTE, "post", 201, "application/json");
         String quoteId = issued.path("id");
+        var dated = request().queryParams(Map.of("west", 21.01, "south", 52.245, "east", 21.02, "north", 52.25,
+                "checkIn", checkIn.toString(), "checkOut", checkOut)).get("/api/listings");
+        assertJsonResponse(dated, "/api/listings", "get", 200);
+        var pricedCard = dated.jsonPath().<Map<String, Object>>getList("listings").stream()
+                .filter(row -> listingId.equals(row.get("id"))).findFirst().orElseThrow();
+        assertThat(pricedCard.get("price")).isEqualTo(issued.jsonPath().getMap("price"));
+        String overlappingQuote = request().contentType(JSON).body(Map.of(
+                "checkIn", checkIn.plusDays(1).toString(), "checkOut", checkIn.plusDays(3).toString()))
+                .post(ISSUE_QUOTE, listingId).then().statusCode(201).extract().path("id");
 
         String quoteLocation = issued.getHeader("Location");
         assertThat(quoteLocation).isEqualTo("/api/stay-quotes/" + quoteId);
@@ -185,6 +195,9 @@ public class ComposeSmokeIT {
         var held = requestAs(renter).put(ACCEPT_QUOTE, quoteId);
         assertContractResponse(held, ACCEPT_QUOTE, "put", 200, "application/json");
         assertThat(held.jsonPath().getLong("totalGrosz")).isEqualTo(issued.jsonPath().getLong("price.totalGrosz"));
+
+        var overlap = requestAs(renter).put(ACCEPT_QUOTE, overlappingQuote);
+        assertContractResponse(overlap, ACCEPT_QUOTE, "put", 409, "application/problem+json");
 
         var activeHolds = requestAs(renter).get("/api/renter/holds");
         assertJsonResponse(activeHolds, "/api/renter/holds", "get", 200);
@@ -204,6 +217,12 @@ public class ComposeSmokeIT {
                                 .anyMatch(row -> quoteId.equals(row.get("id")) && "CONFIRMED".equals(row.get("status"))));
         assertJsonResponse(bookings, "/api/renter/bookings", "get", 200);
 
+        var replay = requestAs(renter).contentType(JSON).body(Map.of("outcome", "APPROVE"))
+                .put("/api/renter/bookings/{id}", quoteId);
+        assertJsonResponse(replay, "/api/renter/bookings/{id}", "put", 200);
+        assertThat(replay.jsonPath().getString("id")).isEqualTo(quoteId);
+        assertThat(replay.jsonPath().getString("status")).isEqualTo("CONFIRMED");
+
         var confirmed = requestAs(owner).get("/api/owner/listings/{id}/bookings", listingId);
         assertJsonResponse(confirmed, "/api/owner/listings/{id}/bookings", "get", 200);
         List<Map<String, Object>> stays = confirmed.jsonPath().getList("$");
@@ -220,6 +239,9 @@ public class ComposeSmokeIT {
         assertJsonResponse(cancelled, "/api/renter/bookings/{id}/cancellation", "put", 200);
         assertThat(cancelled.jsonPath().getString("status")).isEqualTo("CANCELLED");
         requestAs(renter).get(locationPath, quoteId).then().statusCode(404);
+        assertContractResponse(requestAs(renter).put(ACCEPT_QUOTE, overlappingQuote),
+                ACCEPT_QUOTE, "put", 200, "application/json");
+        setPublication(owner, listingId, false);
     }
 
     @Test(groups = "smoke")
@@ -277,6 +299,34 @@ public class ComposeSmokeIT {
         var history = requestAs(owner).get(historyPath, conversationId);
         assertJsonResponse(history, historyPath, "get", 200);
         assertThat(history.jsonPath().getList("body", String.class)).containsExactly("Is parking available?");
+    }
+
+    @Test(groups = "smoke")
+    public void readAcknowledgementRacingWithNewMessageKeepsItUnread() throws Exception {
+        var owner = signIn(deployment.owner);
+        var renter = signIn(deployment.renter);
+        String listing = createDraft(owner, "Read position smoke listing");
+        setPublication(owner, listing, true);
+        String conversation = requestAs(renter).put("/api/renter/conversations/{id}", listing)
+                .then().statusCode(200).extract().path("id");
+        String send = "/api/conversations/{id}/messages/{clientMessageId}";
+        requestAs(renter).contentType(JSON).body(Map.of("body", "First"))
+                .put(send, conversation, UUID.randomUUID()).then().statusCode(200);
+        String read = "/api/conversations/{id}/read";
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var acknowledgement = executor.submit(() -> requestAs(owner).contentType(JSON)
+                    .body(Map.of("throughSequence", 1)).put(read, conversation));
+            var newMessage = executor.submit(() -> requestAs(renter).contentType(JSON)
+                    .body(Map.of("body", "Second")).put(send, conversation, UUID.randomUUID()));
+            acknowledgement.get(15, TimeUnit.SECONDS).then().statusCode(204);
+            newMessage.get(15, TimeUnit.SECONDS).then().statusCode(200);
+        }
+        var inbox = requestAs(owner).get("/api/conversations");
+        assertJsonResponse(inbox, "/api/conversations", "get", 200);
+        var entry = inbox.jsonPath().<Map<String, Object>>getList("conversations").stream()
+                .filter(row -> conversation.equals(row.get("id"))).findFirst().orElseThrow();
+        assertThat(entry).containsEntry("hasUnread", true).containsEntry("readThrough", 1);
+        setPublication(owner, listing, false);
     }
 
     @Test(groups = "smoke")
@@ -391,8 +441,12 @@ public class ComposeSmokeIT {
 
     private void assertContractResponse(Response response, String path, String method, int status, String mediaType) {
         response.then().statusCode(status).contentType(mediaType);
-        var responseSchema = contract.path("paths").path(path).path(method).path("responses")
-                .path(Integer.toString(status)).path("content").path(mediaType).path("schema");
+        var responseDefinition = contract.path("paths").path(path).path(method).path("responses")
+                .path(Integer.toString(status));
+        if (responseDefinition.has("$ref")) {
+            responseDefinition = contract.at(responseDefinition.path("$ref").asString().substring(1));
+        }
+        var responseSchema = responseDefinition.path("content").path(mediaType).path("schema");
         assertThat(responseSchema.isObject()).as("Response schema for %s %s (%s)", method, path, status).isTrue();
 
         var schema = yaml.createObjectNode();

@@ -54,7 +54,7 @@ public class BrowserDiscoverySmokeIT {
         browser.open("/");
         var zoom = browser.$("button[aria-label='Zoom in']").shouldBe(visible);
         var discovery = new DiscoveryPage(browser);
-        discovery.pin("Riverside apartment").shouldBe(visible);
+        resultLink("Riverside apartment").shouldBe(visible);
 
         try (var network = new Network(browser.getWebDriver())) {
             var firstRequest = new LinkedBlockingQueue<String>();
@@ -114,6 +114,39 @@ public class BrowserDiscoverySmokeIT {
         chooseDate("Check-in", "checkIn", today, today.plusDays(2));
         chooseDate("Checkout", "checkOut", today, today.plusDays(3));
         browser.$$("button").findBy(exactText("Search dates")).click();
+    }
+
+    @Test(groups = "smoke")
+    public void obsoleteCardPageCannotOverwriteDatedResults() throws Exception {
+        startBrowser(true);
+        var heldPage = new LinkedBlockingQueue<String>();
+        try (var network = new Network(browser.getAndCheckWebDriver())) {
+            network.onBeforeRequestSent(event -> {
+                if (!event.isBlocked()) return;
+                String request = event.getRequest().getRequestId();
+                String url = event.getRequest().getUrl();
+                if (url.contains("checkIn=")) {
+                    respondToViewport(network, request, "Dated viewport listing");
+                } else if (url.contains("cursor=")) {
+                    heldPage.add(request);
+                } else {
+                    respond(network, request, 200, result("First page listing")
+                            .replace("\"truncated\":false,\"total\":1,\"nextCursor\":null",
+                                    "\"truncated\":true,\"total\":101,\"nextCursor\":\"page-two\""));
+                }
+            });
+            interceptSearch(network);
+            browser.open("/");
+            resultLink("First page listing").shouldBe(visible);
+            browser.$$("button").findBy(exactText("Load more")).click();
+            String obsolete = heldPage.poll(5, TimeUnit.SECONDS);
+            assertThat(obsolete).isNotNull();
+            submitSearchDates();
+            resultLink("Dated viewport listing").shouldBe(visible);
+            respondToViewport(network, obsolete, "Obsolete card page");
+            resultLink("Obsolete card page").shouldNot(exist);
+            new DiscoveryPage(browser).pin("Dated viewport listing").shouldBe(visible);
+        }
     }
 
     @Test(groups = "smoke")

@@ -30,7 +30,11 @@ paths:
               schema: { $ref: '#/components/schemas/Quote' }
         '400': { $ref: '#/components/responses/Error400' }
         '404': { description: Listing unavailable }
-        '409': { description: Dates unavailable }
+        '409':
+          description: The requested dates are already blocked.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '415': { description: Request body must be JSON }
         '422': { description: Nightly rate unavailable }
   /api/stay-quotes/{id}:
@@ -81,7 +85,11 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '404': { description: Listing or local renter endpoint unavailable }
-        '409': { description: Dates unavailable }
+        '409':
+          description: The requested dates are already blocked.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '410':
           description: Quote no longer usable, including after its check-in day has passed in Warsaw. Request a fresh quote.
           content:
@@ -740,9 +748,9 @@ components:
   schemas:
     Problem:
       type: object
-      required: [type, status]
+      required: [status]
       properties:
-        type: { type: string, format: uri-reference }
+        type: { type: string, format: uri-reference, default: 'about:blank' }
         status: { type: integer }
         title: { type: string }
         detail: { type: string }
