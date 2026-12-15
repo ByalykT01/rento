@@ -65,7 +65,8 @@ function Thread({ conversation, session }: { conversation: Conversation; session
   const history = useQuery({
     queryKey: key,
     gcTime: 0,
-    retry: false,
+    // A failed forward page leaves the previously displayed history intact.
+    retry: 1,
     refetchInterval: connected ? 30_000 : 3000,
     queryFn: async ({ signal }) => {
       const cached = client.getQueryData<Message[]>(key)

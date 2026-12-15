@@ -6,11 +6,16 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
 import com.codeborne.selenide.SelenideConfig;
 import com.codeborne.selenide.SelenideDriver;
 import org.openqa.selenium.bidi.module.Network;
+import org.openqa.selenium.bidi.network.AddInterceptParameters;
+import org.openqa.selenium.bidi.network.ContinueRequestParameters;
+import org.openqa.selenium.bidi.network.InterceptPhase;
+import org.openqa.selenium.bidi.network.UrlPattern;
 import org.openqa.selenium.chrome.ChromeOptions;
 import org.openqa.selenium.chromium.HasCdp;
 import org.testng.annotations.AfterMethod;
@@ -109,7 +114,7 @@ public class BrowserSmokeIT {
         deployment.setPublication(owner, listing, true).then().statusCode(200);
         String conversation = requestAs(sender).put("/api/renter/conversations/{id}", listing)
                 .then().statusCode(200).extract().path("id");
-        var messages = IntStream.rangeClosed(0, 51).mapToObj(index -> "Reconnect entry #" + index).toList();
+        var messages = IntStream.rangeClosed(0, 101).mapToObj(index -> "Reconnect entry #" + index).toList();
         sendMessage(sender, conversation, messages.getFirst());
 
         renter.signIn(deployment.owner);
@@ -117,14 +122,40 @@ public class BrowserSmokeIT {
         var history = browser.$("[aria-label='Message history']").$$("li p");
         history.shouldHave(exactTexts(messages.getFirst()));
 
-        setBrowserOffline(true);
-        try {
-            assertThat(browser.<Boolean>executeJavaScript("return navigator.onLine")).isFalse();
-            messages.subList(1, messages.size()).forEach(message -> sendMessage(sender, conversation, message));
-        } finally {
-            setBrowserOffline(false);
+        var interrupted = new AtomicBoolean();
+        try (var network = new Network(browser.getWebDriver())) {
+            network.onBeforeRequestSent(event -> {
+                if (!event.isBlocked()) return;
+                String request = event.getRequest().getRequestId();
+                if (event.getRequest().getUrl().endsWith("?after=51") && interrupted.compareAndSet(false, true)) {
+                    network.failRequest(request);
+                } else {
+                    network.continueRequest(new ContinueRequestParameters(request));
+                }
+            });
+            String intercept = network.addIntercept(new AddInterceptParameters(InterceptPhase.BEFORE_REQUEST_SENT)
+                    .urlPattern(new UrlPattern().pathname("/api/conversations/" + conversation + "/messages")));
+            setBrowserOffline(true);
+            try {
+                assertThat(browser.<Boolean>executeJavaScript("return navigator.onLine")).isFalse();
+                UUID retryId = UUID.randomUUID();
+                sendMessage(sender, conversation, messages.get(1), retryId);
+                sendMessage(sender, conversation, messages.get(1), retryId);
+                messages.subList(2, messages.size()).forEach(message -> sendMessage(sender, conversation, message));
+            } finally {
+                setBrowserOffline(false);
+            }
+            history.shouldHave(exactTexts(messages.toArray(String[]::new)));
+            assertThat(interrupted).isTrue();
+            network.removeIntercept(intercept);
         }
-        history.shouldHave(exactTexts(messages.toArray(String[]::new)));
+        var inbox = browser.$("[aria-label='Conversations'] [aria-current='page']");
+        inbox.shouldHave(text("Unread"));
+        browser.$$("button").findBy(exactText("Mark as read")).click();
+        inbox.shouldNotHave(text("Unread"));
+        browser.refresh();
+        inbox.shouldNotHave(text("Unread"));
+        history.shouldHave(exactTexts(messages.subList(52, 102).toArray(String[]::new)));
     }
 
     private void setBrowserOffline(boolean offline) {
@@ -134,8 +165,12 @@ public class BrowserSmokeIT {
     }
 
     private void sendMessage(SmokeDeployment.Session sender, String conversation, String body) {
+        sendMessage(sender, conversation, body, UUID.randomUUID());
+    }
+
+    private void sendMessage(SmokeDeployment.Session sender, String conversation, String body, UUID clientId) {
         requestAs(sender).contentType(JSON).body(Map.of("body", body))
-                .put("/api/conversations/{id}/messages/{clientMessageId}", conversation, UUID.randomUUID())
+                .put("/api/conversations/{id}/messages/{clientMessageId}", conversation, clientId)
                 .then().statusCode(200);
     }
 
