@@ -27,7 +27,7 @@ Record the primary image and extension versions, WAL coverage, Flyway version, b
 
 Run `pgbackrest --stanza=rento --archive-mode=off restore` as `postgres` with that empty volume attached at `pg1-path`. For recovery to a specific UTC timestamp use `--type=time --target='<timestamp>' --target-action=promote`. Start PostgreSQL on the restored volume without the staging writer's `archive_mode=on` command line. Confirm WAL replay has ended. Before starting the app, run [calendar-audit.sql](calendar-audit.sql) against the restored instance and require zero returned rows.
 
-Read the known message as its participant. Verify the restored confirmed stay still rejects an overlapping hold and permits an adjacent stay. Verify that pending payment still blocks its dates, enable capture and retry until it confirms once. Measure time through the last application check and compare recovered acknowledgments with the external record. Keep the recovered writer isolated until both checks and the operational review pass. [PostgreSQL recovery](https://www.postgresql.org/docs/17/continuous-archiving.html) · [Drill and release record](../PRIVATE-STAGING.md#8-delivery-and-release-record)
+Read the known message as its participant. Verify the restored confirmed stay still rejects an overlapping hold and permits an adjacent stay. Verify that pending payment still blocks its dates, enable capture and retry until it confirms once. Measure time through the last application check and compare recovered acknowledgments with the external record. Keep the recovered writer isolated until both checks and the operational review pass. [PostgreSQL recovery](https://www.postgresql.org/docs/17/continuous-archiving.html)
 
 ## Alerts from another host
 
