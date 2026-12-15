@@ -610,8 +610,22 @@ export interface components {
                 title: string;
                 longitude: number;
                 latitude: number;
+                price: components["schemas"]["StayPrice"] | null;
             }[];
+            /** @description More cards follow this page. */
             truncated: boolean;
+            total: number;
+            features: {
+                /** @description Listing ID for a point or a grid cell ID for a cluster. */
+                id: string;
+                /** @enum {string} */
+                kind: "point" | "cluster";
+                longitude: number;
+                latitude: number;
+                count: number;
+                title: string | null;
+            }[];
+            nextCursor: string | null;
         };
         StayPrice: {
             /** @constant */
@@ -970,6 +984,9 @@ export interface operations {
                 north: number;
                 checkIn?: string;
                 checkOut?: string;
+                zoom?: number;
+                /** @description The previous page cursor for the same bounds, zoom and dates. */
+                cursor?: string;
             };
             header?: never;
             path?: never;

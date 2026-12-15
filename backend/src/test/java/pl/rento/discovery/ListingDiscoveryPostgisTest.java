@@ -1,6 +1,8 @@
 package pl.rento.discovery;
 
 import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,7 +15,10 @@ import org.testng.annotations.Test;
 import pl.rento.testing.ListingFixture;
 import pl.rento.inventory.StayAdmission;
 import pl.rento.testing.PostgisIntegration;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -143,6 +148,56 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.listings.length()").value(100))
                 .andExpect(jsonPath("$.truncated").value(true));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void datedClustersCoverEveryEligibleListingAcrossPages() throws Exception {
+        var studio = new ListingFixture("Dense dated studio", 21.301, 52.22, 25_001);
+        assertThat(readSearch(denseDatedSearch()).path("total").asLong()).isZero();
+
+        var expected = new HashSet<String>();
+        for (int i = 0; i < 101; i++) {
+            expected.add(studio.insert(jdbc, "PUBLISHED").toString());
+        }
+        studio.insert(jdbc, "DRAFT");
+        new ListingFixture("No rate", 21.301, 52.22, null).insert(jdbc, "PUBLISHED");
+        UUID blocked = studio.insert(jdbc, "PUBLISHED");
+        jdbc.sql("""
+                INSERT INTO unit_calendar (id, unit_id, check_in, check_out)
+                VALUES (?, ?, '2035-06-10', '2035-06-12')
+                """).params(UUID.randomUUID(), blocked).update();
+
+        var first = readSearch(denseDatedSearch());
+        assertThat(first.path("total").asLong()).isEqualTo(101);
+        assertThat(first.path("features").size()).isEqualTo(1);
+        assertThat(first.at("/features/0/count").asLong()).isEqualTo(101);
+        assertThat(first.at("/listings/0/price/totalGrosz").asLong()).isEqualTo(50_002);
+        assertThat(first.path("listings").size()).isEqualTo(100);
+
+        String cursor = first.path("nextCursor").asString();
+        var last = readSearch(denseDatedSearch().param("cursor", cursor));
+        assertThat(last.path("listings").size()).isEqualTo(1);
+        assertThat(last.path("nextCursor").isNull()).isTrue();
+        Set<String> seen = new HashSet<>();
+        first.path("listings").forEach(card -> assertThat(seen.add(card.path("id").asString())).isTrue());
+        last.path("listings").forEach(card -> assertThat(seen.add(card.path("id").asString())).isTrue());
+        assertThat(seen).containsExactlyInAnyOrderElementsOf(expected);
+
+        mvc.perform(denseDatedSearch().param("cursor", cursor).param("zoom", "10"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private JsonNode readSearch(MockHttpServletRequestBuilder request) throws Exception {
+        var json = mvc.perform(request).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse().getContentAsString();
+        return JsonMapper.shared().readTree(json);
+    }
+
+    private MockHttpServletRequestBuilder denseDatedSearch() {
+        return get("/api/listings").param("west", "21.30").param("east", "21.31")
+                .param("south", "52.21").param("north", "52.23")
+                .param("checkIn", "2035-06-10").param("checkOut", "2035-06-12");
     }
 
     private MockHttpServletRequestBuilder warsawSearch() {

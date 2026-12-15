@@ -3,7 +3,7 @@ import { Alert, Button } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { propertyDay } from './propertyDay'
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import { Map, Marker, NavigationControl } from 'maplibre-gl'
 import { warsawMapStyle } from './warsawMapStyle'
@@ -11,12 +11,14 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './discovery.css'
 import type { components, operations } from './api.generated'
 
-type Viewport = Omit<operations['searchListings']['parameters']['query'], keyof StayDates>
+type Viewport = Omit<operations['searchListings']['parameters']['query'], keyof StayDates | 'cursor'>
 type StayDates = components['schemas']['StayDates']
-type Listing = components['schemas']['ListingSearchResult']['listings'][number]
+type SearchResult = components['schemas']['ListingSearchResult']
+type MapFeature = SearchResult['features'][number]
 
 const initialViewport: Viewport = { west: 20.95, south: 52.17, east: 21.10, north: 52.29 }
-const emptyListings: Listing[] = []
+const emptyFeatures: MapFeature[] = []
+const pln = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'PLN' })
 
 export function Discovery() {
   const router = useRouter()
@@ -28,15 +30,19 @@ export function Discovery() {
   const [checkOut, setCheckOut] = useState<string | null>(null)
   const [dateError, setDateError] = useState(false)
   const [mapUnavailable, setMapUnavailable] = useState(false)
-  const search = useQuery({
+  const search = useInfiniteQuery({
     queryKey: ['listings', viewport, dates],
-    queryFn: async ({ signal }) => {
-      const response = await api.searchListings({ ...viewport, ...dates }, signal)
+    initialPageParam: null as string | null,
+    queryFn: async ({ signal, pageParam }): Promise<SearchResult> => {
+      const response = await api.searchListings({ ...viewport, ...dates, cursor: pageParam ?? undefined }, signal)
       if (!isSuccess(response.status)) throw new Error('Search unavailable')
       return response.data
     },
+    getNextPageParam: page => page.nextCursor ?? undefined,
   })
-  const listings = search.data?.listings ?? emptyListings
+  const snapshot = search.data?.pages[0]
+  const features = snapshot?.features ?? emptyFeatures
+  const listings = search.data?.pages.flatMap(page => page.listings) ?? []
 
   useEffect(() => {
     if (!container.current) return
@@ -59,6 +65,7 @@ export function Discovery() {
 
     instance.addControl(new NavigationControl({ showCompass: false }))
     map.current = instance
+    let settleTimer: ReturnType<typeof setTimeout>
     const updateViewport = () => {
       const bounds = instance.getBounds()
       setViewport({
@@ -66,12 +73,17 @@ export function Discovery() {
         south: bounds.getSouth(),
         east: bounds.getEast(),
         north: bounds.getNorth(),
+        zoom: Math.min(22, Math.floor(instance.getZoom())),
       })
     }
-    instance.on('moveend', updateViewport)
+    instance.on('moveend', () => {
+      clearTimeout(settleTimer)
+      settleTimer = setTimeout(updateViewport, 120)
+    })
     updateViewport()
 
     return () => {
+      clearTimeout(settleTimer)
       map.current = null
       instance.remove()
     }
@@ -81,17 +93,30 @@ export function Discovery() {
     const instance = map.current
     if (!instance) return
 
-    const markers = listings.map(listing => {
-      const pin = document.createElement('a')
-      pin.className = 'listing-pin'
-      pin.href = router.buildLocation({ to: '/listings/$id', params: { id: listing.id }, search: dates ?? {} }).href
-      pin.setAttribute('aria-label', listing.title)
-      pin.title = listing.title
-      const marker = new Marker({ element: pin }).setLngLat([listing.longitude, listing.latitude])
-      return marker.addTo(instance)
+    const markers = features.map(feature => {
+      let pin: HTMLAnchorElement | HTMLButtonElement
+      if (feature.kind === 'cluster') {
+        pin = document.createElement('button')
+        pin.type = 'button'
+        pin.className = 'listing-pin listing-cluster'
+        pin.textContent = String(feature.count)
+        pin.setAttribute('aria-label', `Zoom in on ${feature.count} rentals`)
+        pin.onclick = () => instance.easeTo({
+          center: [feature.longitude, feature.latitude],
+          zoom: Math.min(instance.getZoom() + 2, instance.getMaxZoom()),
+        })
+      } else {
+        pin = document.createElement('a')
+        pin.className = 'listing-pin'
+        pin.href = router.buildLocation({ to: '/listings/$id', params: { id: feature.id }, search: dates ?? {} }).href
+        const title = feature.title ?? 'Rental'
+        pin.setAttribute('aria-label', title)
+        pin.title = title
+      }
+      return new Marker({ element: pin }).setLngLat([feature.longitude, feature.latitude]).addTo(instance)
     })
     return () => markers.forEach(marker => marker.remove())
-  }, [dates, listings, router])
+  }, [dates, features, router])
 
   function applyDates(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -132,14 +157,19 @@ export function Discovery() {
         {!mapUnavailable && <p>Map detail is limited to parts of Warsaw.</p>}
         {mapUnavailable && <p>The map is unavailable. Showing rentals in the initial area.</p>}
         {search.isPending && <p>Finding rentals…</p>}
-        {search.isError && <Alert color="red">Rentals could not be loaded.</Alert>}
+        {search.isError && !search.isFetchNextPageError && <Alert color="red">Rentals could not be loaded.</Alert>}
         {search.isSuccess && listings.length === 0 && <p>{dates ? 'No rentals available for these dates in this area.' : 'No rentals in this area.'}</p>}
-        {search.data?.truncated && <p>Showing 100 rentals. Zoom in to narrow the search.</p>}
+        {snapshot && snapshot.total > listings.length && <p>Showing {listings.length} of {snapshot.total} rentals.</p>}
         {listings.length > 0 && <ul>{listings.map(listing => (
           <li key={listing.id}>
             <Link to="/listings/$id" params={{ id: listing.id }} search={dates ?? {}}>{listing.title}</Link>
+            {listing.price && <span> · {pln.format(listing.price.totalGrosz / 100)} for {listing.price.nights} {listing.price.nights === 1 ? 'night' : 'nights'}</span>}
           </li>
         ))}</ul>}
+        {search.isFetchNextPageError && <Alert color="red">More rentals could not be loaded.</Alert>}
+        {search.hasNextPage && <Button loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>
+          Load more
+        </Button>}
       </div>
     </section>
   )

@@ -94,7 +94,9 @@ public class BrowserDiscoverySmokeIT {
                 var request = event.getRequest().getRequestId();
                 switch (phase.get()) {
                     case 0 -> respond(network, request, 503, "{}");
-                    case 1 -> respond(network, request, 200, "{\"listings\":[],\"truncated\":false}");
+                    case 1 -> respond(network, request, 200, """
+                            {"listings":[],"truncated":false,"total":0,"features":[],"nextCursor":null}
+                            """);
                     default -> respond(network, request, 200, result("Available again"));
                 }
             });
@@ -199,7 +201,10 @@ public class BrowserDiscoverySmokeIT {
     private String result(String title) {
         return """
                 {"listings":[{"id":"00000000-0000-0000-0000-000000000001","title":"%s",
-                              "longitude":21.025,"latitude":52.23}],"truncated":false}
-                """.formatted(title);
+                              "longitude":21.025,"latitude":52.23,"price":null}],
+                 "truncated":false,"total":1,"nextCursor":null,
+                 "features":[{"id":"00000000-0000-0000-0000-000000000001","kind":"point","count":1,
+                              "title":"%s","longitude":21.025,"latitude":52.23}]}
+                """.formatted(title, title);
     }
 }

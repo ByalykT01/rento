@@ -136,6 +136,13 @@ paths:
         - name: checkOut
           in: query
           schema: { type: string, format: date }
+        - name: zoom
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 22, default: 12 }
+        - name: cursor
+          in: query
+          description: The previous page cursor for the same bounds, zoom and dates.
+          schema: { type: string, maxLength: 256 }
       responses:
         '200':
           description: Find published listings in a viewport
@@ -801,19 +808,37 @@ components:
         ownerContactAvailable: { type: boolean }
     ListingSearchResult:
       type: object
-      required: [listings, truncated]
+      required: [listings, truncated, total, features, nextCursor]
       properties:
         listings:
           type: array
           items:
             type: object
-            required: [id, title, longitude, latitude]
+            required: [id, title, longitude, latitude, price]
             properties:
               id: { type: string, format: uuid }
               title: { type: string }
               longitude: { type: number }
               latitude: { type: number }
-        truncated: { type: boolean }
+              price:
+                oneOf:
+                  - $ref: '#/components/schemas/StayPrice'
+                  - type: 'null'
+        truncated: { type: boolean, description: More cards follow this page. }
+        total: { type: integer, minimum: 0 }
+        features:
+          type: array
+          items:
+            type: object
+            required: [id, kind, longitude, latitude, count, title]
+            properties:
+              id: { type: string, description: Listing ID for a point or a grid cell ID for a cluster. }
+              kind: { type: string, enum: [point, cluster] }
+              longitude: { type: number }
+              latitude: { type: number }
+              count: { type: integer, minimum: 1 }
+              title: { type: [string, 'null'] }
+        nextCursor: { type: [string, 'null'] }
     StayPrice:
       type: object
       required: [currency, nights, nightlyRateGrosz, totalGrosz]
