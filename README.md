@@ -15,7 +15,9 @@ Open `http://127.0.0.1:8080`. The app loads the fictional listings after its dat
 
 Compose automatically loads the local [override](compose.override.yaml). Deployments can explicitly select only the [base file](compose.yaml) with `docker compose -f compose.yaml up --wait`. The base file leaves PostgreSQL on the Compose network and skips fictional data. [Compose file merging](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/)
 
-To try messaging, publish a listing as the owner. Open it in the renter session and select **Contact owner**. Both participants can reopen the conversation from **Messages**. Open conversations receive live updates and catch up from stored history after reconnecting.
+To try messaging, publish a listing as the owner. Open it in the renter session and select **Contact owner**. Both participants can reopen the conversation from **Messages**. Open conversations receive live updates and catch up from stored history after reconnecting. Use **Mark as read** to clear your unread indicator through the latest displayed message.
+
+Use **City overview** to explore clusters across Warsaw. Search dates to switch to matching rentals and stay totals. Use **Load more** to see additional cards in a dense area.
 
 ## Pending-payment monitoring
 
