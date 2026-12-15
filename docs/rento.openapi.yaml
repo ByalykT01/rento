@@ -150,6 +150,35 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ListingSearchResult' }
         '400': { $ref: '#/components/responses/Error400' }
+  /api/overview/{z}/{x}/{y}.mvt:
+    get:
+      operationId: readOverviewTile
+      summary: Read anonymous date-free city overview clusters as a Mapbox Vector Tile
+      parameters:
+        - name: z
+          in: path
+          required: true
+          schema: { type: integer, minimum: 6, maximum: 14 }
+        - name: x
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0 }
+        - name: y
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: A vector tile containing only approximate cluster geometry, cell IDs and counts. An empty tile contains zero bytes.
+          content:
+            application/vnd.mapbox-vector-tile:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Error400' }
+        '503':
+          description: The tile could not be served within its generation or freshness budget.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /api/listings/{id}:
     parameters:
       - $ref: '#/components/parameters/id'

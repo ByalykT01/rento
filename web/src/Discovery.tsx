@@ -7,6 +7,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import { Map, Marker, NavigationControl } from 'maplibre-gl'
 import { warsawMapStyle } from './warsawMapStyle'
+import { showCityOverview } from './cityOverview'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './discovery.css'
 import type { components, operations } from './api.generated'
@@ -30,7 +31,10 @@ export function Discovery() {
   const [checkOut, setCheckOut] = useState<string | null>(null)
   const [dateError, setDateError] = useState(false)
   const [mapUnavailable, setMapUnavailable] = useState(false)
+  const [mapReady, setMapReady] = useState(false)
+  const [overview, setOverview] = useState(false)
   const search = useInfiniteQuery({
+    enabled: !overview,
     queryKey: ['listings', viewport, dates],
     initialPageParam: null as string | null,
     queryFn: async ({ signal, pageParam }): Promise<SearchResult> => {
@@ -63,6 +67,7 @@ export function Discovery() {
       return
     }
 
+    instance.once('load', () => setMapReady(true))
     instance.addControl(new NavigationControl({ showCompass: false }))
     map.current = instance
     let settleTimer: ReturnType<typeof setTimeout>
@@ -91,7 +96,7 @@ export function Discovery() {
 
   useEffect(() => {
     const instance = map.current
-    if (!instance) return
+    if (!instance || overview) return
 
     const markers = features.map(feature => {
       let pin: HTMLAnchorElement | HTMLButtonElement
@@ -116,7 +121,13 @@ export function Discovery() {
       return new Marker({ element: pin }).setLngLat([feature.longitude, feature.latitude]).addTo(instance)
     })
     return () => markers.forEach(marker => marker.remove())
-  }, [dates, features, router])
+  }, [dates, features, overview, router])
+
+  useEffect(() => {
+    const instance = map.current
+    if (!overview || !mapReady || !instance) return
+    return showCityOverview(instance, () => setOverview(false), () => map.current === instance)
+  }, [mapReady, overview])
 
   function applyDates(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -125,6 +136,7 @@ export function Discovery() {
       return
     }
     setDateError(false)
+    setOverview(false)
     if (dates?.checkIn === checkIn && dates.checkOut === checkOut) {
       void search.refetch()
     } else {
@@ -143,9 +155,9 @@ export function Discovery() {
     <section className="discovery" aria-label="Find a rental">
       <form className="discovery-dates" aria-label="Stay dates" onSubmit={applyDates}
         onReset={clearDates}>
-        <DatePickerInput label="Check-in" placeholder="Select date" minDate={propertyDay()} maxDate="9999-12-31" withAsterisk
+        <DatePickerInput name="checkIn" label="Check-in" placeholder="Select date" minDate={propertyDay()} maxDate="9999-12-31" withAsterisk
           value={checkIn} onChange={setCheckIn} />
-        <DatePickerInput label="Checkout" placeholder="Select date" maxDate="9999-12-31" withAsterisk
+        <DatePickerInput name="checkOut" label="Checkout" placeholder="Select date" maxDate="9999-12-31" withAsterisk
           value={checkOut} onChange={setCheckOut} />
         <Button type="submit">Search dates</Button>
         <Button type="reset">Clear dates</Button>
@@ -153,23 +165,27 @@ export function Discovery() {
       </form>
       <div className="discovery-map" ref={container} aria-label="Rental map" hidden={mapUnavailable} />
       <div aria-live="polite">
-        <h2>Rentals in this area</h2>
-        {!mapUnavailable && <p>Map detail is limited to parts of Warsaw.</p>}
-        {mapUnavailable && <p>The map is unavailable. Showing rentals in the initial area.</p>}
-        {search.isPending && <p>Finding rentals…</p>}
-        {search.isError && !search.isFetchNextPageError && <Alert color="red">Rentals could not be loaded.</Alert>}
-        {search.isSuccess && listings.length === 0 && <p>{dates ? 'No rentals available for these dates in this area.' : 'No rentals in this area.'}</p>}
-        {snapshot && snapshot.total > listings.length && <p>Showing {listings.length} of {snapshot.total} rentals.</p>}
-        {listings.length > 0 && <ul>{listings.map(listing => (
-          <li key={listing.id}>
-            <Link to="/listings/$id" params={{ id: listing.id }} search={dates ?? {}}>{listing.title}</Link>
-            {listing.price && <span> · {pln.format(listing.price.totalGrosz / 100)} for {listing.price.nights} {listing.price.nights === 1 ? 'night' : 'nights'}</span>}
-          </li>
-        ))}</ul>}
-        {search.isFetchNextPageError && <Alert color="red">More rentals could not be loaded.</Alert>}
-        {search.hasNextPage && <Button loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>
-          Load more
-        </Button>}
+        {mapReady && !dates && <Button variant="default" type="button" aria-pressed={overview}
+          onClick={() => setOverview(value => !value)}>City overview</Button>}
+        {overview ? <p>Select a cluster or search dates to see rentals in that area.</p> : <>
+          <h2>Rentals in this area</h2>
+          {!mapUnavailable && <p>Map detail is limited to parts of Warsaw.</p>}
+          {mapUnavailable && <p>The map is unavailable. Showing rentals in the initial area.</p>}
+          {search.isPending && <p>Finding rentals…</p>}
+          {search.isError && !search.isFetchNextPageError && <Alert color="red">Rentals could not be loaded.</Alert>}
+          {search.isSuccess && listings.length === 0 && <p>{dates ? 'No rentals available for these dates in this area.' : 'No rentals in this area.'}</p>}
+          {snapshot && snapshot.total > listings.length && <p>Showing {listings.length} of {snapshot.total} rentals.</p>}
+          {listings.length > 0 && <ul>{listings.map(listing => (
+            <li key={listing.id}>
+              <Link to="/listings/$id" params={{ id: listing.id }} search={dates ?? {}}>{listing.title}</Link>
+              {listing.price && <span> · {pln.format(listing.price.totalGrosz / 100)} for {listing.price.nights} {listing.price.nights === 1 ? 'night' : 'nights'}</span>}
+            </li>
+          ))}</ul>}
+          {search.isFetchNextPageError && <Alert color="red">More rentals could not be loaded.</Alert>}
+          {search.hasNextPage && <Button loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>
+            Load more
+          </Button>}
+        </>}
       </div>
     </section>
   )

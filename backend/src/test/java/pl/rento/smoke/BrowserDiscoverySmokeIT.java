@@ -2,10 +2,12 @@ package pl.rento.smoke;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -82,6 +84,36 @@ public class BrowserDiscoverySmokeIT {
             discovery.pin("Obsolete viewport listing").shouldNot(exist);
             resultLink("Obsolete viewport listing").shouldNot(exist);
         }
+    }
+
+    @Test(groups = "smoke")
+    public void applyingDatesReplacesTheCityOverview() throws Exception {
+        startBrowser(true);
+        var tileStatus = new CompletableFuture<Integer>();
+        try (var network = new Network(browser.getAndCheckWebDriver())) {
+            network.onResponseCompleted(event -> {
+                if (event.getResponseData().getUrl().startsWith(BASE_URL + "/api/overview/")) {
+                    tileStatus.complete(event.getResponseData().getStatus());
+                }
+            });
+            browser.open("/");
+            var overview = browser.$$("button").findBy(exactText("City overview"));
+            overview.click();
+            assertThat(tileStatus.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+            browser.$(RESULTS).shouldHave(text("Select a cluster or search dates"));
+            new DiscoveryPage(browser).pin("Riverside apartment").shouldNot(exist);
+            submitSearchDates();
+            overview.shouldNot(exist);
+            var results = browser.$(RESULTS).shouldHave(text("Rentals in this area"));
+            results.shouldHave(text("for 1 night"));
+        }
+    }
+
+    private void submitSearchDates() {
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Warsaw"));
+        chooseDate("Check-in", "checkIn", today, today.plusDays(2));
+        chooseDate("Checkout", "checkOut", today, today.plusDays(3));
+        browser.$$("button").findBy(exactText("Search dates")).click();
     }
 
     @Test(groups = "smoke")

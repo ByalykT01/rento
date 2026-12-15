@@ -9,6 +9,7 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -24,9 +25,12 @@ class OwnerListingsService {
     private final OwnerListingRepository listings;
     private final JdbcClient jdbc;
 
-    OwnerListingsService(OwnerListingRepository listings, JdbcClient jdbc) {
+    private final ApplicationEventPublisher events;
+
+    OwnerListingsService(OwnerListingRepository listings, JdbcClient jdbc, ApplicationEventPublisher events) {
         this.listings = listings;
         this.jdbc = jdbc;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -79,7 +83,11 @@ class OwnerListingsService {
         if (published && listing.getPublicLocation() == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A public location is required to publish");
         }
+        boolean changed = (listing.getStatus() == OwnerListing.Status.PUBLISHED) != published;
         listing.setPublished(published);
+        if (changed) {
+            events.publishEvent(new ListingPublicationChanged());
+        }
         return Listing.from(listing);
     }
 

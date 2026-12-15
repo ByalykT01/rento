@@ -40,7 +40,8 @@ class OwnerSecurity {
                 .requestMatchers("/api/renter/**").hasRole("RENTER")
                 .requestMatchers("/api/conversations", "/api/conversations/**").hasAnyRole("OWNER", "RENTER")
                 .requestMatchers(HttpMethod.GET, "/api/status", "/api/listings", "/api/listings/{id}",
-                        "/api/listings/{id}/stay-estimate", "/api/stay-quotes/{id}").permitAll()
+                        "/api/listings/{id}/stay-estimate", "/api/stay-quotes/{id}",
+                        "/api/overview/{z}/{x}/{y}.mvt").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/listings/{id}/stay-quotes").permitAll()
                 .requestMatchers("/api/**").denyAll()
                 .anyRequest().permitAll());

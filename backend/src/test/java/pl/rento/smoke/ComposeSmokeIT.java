@@ -102,6 +102,53 @@ public class ComposeSmokeIT {
     }
 
     @Test(groups = "smoke")
+    public void warmOverviewFollowsPublicationAcrossTiles() {
+        var owner = signIn(deployment.owner);
+        int zoom = 12;
+        int westTile = 1900;
+        int eastTile = westTile + 1;
+        int y = 2000;
+        double longitude = eastTile * 360.0 / (1 << zoom) - 180;
+        double latitude = Math.toDegrees(Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / (1 << zoom)))));
+        String path = "/api/overview/{z}/{x}/{y}.mvt";
+        double westPoint = longitude - 0.004;
+        double eastPoint = longitude + 0.020;
+        var draft = requestAs(owner).contentType(JSON).body(Map.of("title", "Overview tile listing",
+                "longitude", westPoint, "latitude", latitude)).post("/api/owner/listings");
+        assertJsonResponse(draft, "/api/owner/listings", "post", 201);
+        String id = draft.path("id");
+        assertThat(tile(path, zoom, westTile, y)).isEmpty();
+        assertThat(tile(path, zoom, eastTile, y)).isEmpty();
+        setPublication(owner, id, true);
+
+        byte[] warm = tile(path, zoom, westTile, y);
+        assertThat(warm).isNotEmpty().containsExactly(tile(path, zoom, westTile, y));
+        // The west point sits within the east tile's buffer.
+        assertThat(tile(path, zoom, eastTile, y)).isNotEmpty();
+        setPublication(owner, id, false);
+        assertThat(tile(path, zoom, westTile, y)).isEmpty();
+        assertThat(tile(path, zoom, eastTile, y)).isEmpty();
+        request().get("/api/listings/{id}", id).then().statusCode(404);
+
+        var moved = requestAs(owner).contentType(JSON).body(Map.of("title", "Moved overview listing",
+                "longitude", eastPoint, "latitude", latitude)).put("/api/owner/listings/{id}", id);
+        assertJsonResponse(moved, "/api/owner/listings/{id}", "put", 200);
+        setPublication(owner, id, true);
+        assertThat(tile(path, zoom, westTile, y)).isEmpty();
+        assertThat(tile(path, zoom, eastTile, y)).isNotEmpty();
+        assertThat(tile(path, zoom - 1, eastTile / 2, y / 2)).isNotEmpty();
+        setPublication(owner, id, false);
+        assertContractResponse(request().get(path, 5, 0, 0), path, "get", 400, "application/problem+json");
+        assertContractResponse(request().get(path, 12, 4096, 0), path, "get", 400, "application/problem+json");
+    }
+
+    private byte[] tile(String path, int zoom, int x, int y) {
+        return request().get(path, zoom, x, y).then().statusCode(200)
+                .contentType("application/vnd.mapbox-vector-tile")
+                .header("Cache-Control", containsString("no-store")).extract().asByteArray();
+    }
+
+    @Test(groups = "smoke")
     public void approvedPaymentConfirmsBooking() {
         var owner = signIn(deployment.owner);
         var draft = deployment.createPrivateDraft(owner, "Checkout smoke listing", "Fictional 9, Warsaw");
