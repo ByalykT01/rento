@@ -201,6 +201,17 @@ paths:
               schema: { $ref: '#/components/schemas/ListingDetails' }
         '400': { $ref: '#/components/responses/Error400' }
         '404': { $ref: '#/components/responses/Error404' }
+  /api/listings/{id}/photos/{photoId}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/photoId'
+    get:
+      operationId: readPublishedPhoto
+      summary: Read a processed photo from a published listing
+      responses:
+        '200': { $ref: '#/components/responses/PhotoImage' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '404': { $ref: '#/components/responses/Error404' }
   /api/listings/{id}/stay-estimate:
     parameters:
       - $ref: '#/components/parameters/id'
@@ -462,6 +473,101 @@ paths:
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
         '409': { $ref: '#/components/responses/Error409' }
+  /api/owner/listings/{id}/photos:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: listOwnerPhotos
+      summary: List photos for an owned listing in upload order
+      security:
+        - session: []
+      responses:
+        '200':
+          description: The photo metadata
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/ListingPhoto' } }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/owner/listings/{id}/photos/{photoId}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/photoId'
+    put:
+      operationId: uploadListingPhoto
+      summary: Upload one photo to a draft using a client-generated photo ID
+      description: Accepts JPEG and PNG up to 8 MiB and 20 megapixels. Each listing can have 12 photos.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200': { $ref: '#/components/responses/UploadedPhoto' }
+        '201': { $ref: '#/components/responses/UploadedPhoto' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+        '413':
+          description: File or decoded image exceeds the size limit
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '415':
+          description: Unsupported image format
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: The image could not be decoded or processed
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: Photo processing is busy. Retry with the same photo ID.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    delete:
+      operationId: removeListingPhoto
+      summary: Remove a photo from a draft
+      security:
+        - session: []
+          csrf: []
+      responses:
+        '204':
+          description: Photo removed or already removed
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /api/owner/listings/{id}/photos/{photoId}/preview:
+    parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/photoId'
+    get:
+      operationId: previewListingPhoto
+      summary: Read a processed photo as its listing owner
+      security:
+        - session: []
+      responses:
+        '200': { $ref: '#/components/responses/PhotoImage' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
   /api/owner/listings/{id}/bookings:
     parameters:
       - $ref: '#/components/parameters/id'
@@ -695,7 +801,26 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    photoId:
+      name: photoId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   responses:
+    PhotoImage:
+      description: A processed JPEG
+      headers:
+        Cache-Control:
+          required: true
+          schema: { type: string, const: no-store }
+      content:
+        image/jpeg:
+          schema: { type: string, format: binary }
+    UploadedPhoto:
+      description: Metadata for the stored photo
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ListingPhoto' }
     Error400:
       description: Invalid request
       content:
@@ -836,13 +961,23 @@ components:
         own: { type: boolean }
     ListingDetails:
       type: object
-      required: [id, title, description, maxGuests, ownerContactAvailable]
+      required: [id, title, description, maxGuests, ownerContactAvailable, photos]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
         description: { type: [string, 'null'] }
         maxGuests: { type: [integer, 'null'] }
         ownerContactAvailable: { type: boolean }
+        photos:
+          type: array
+          items: { $ref: '#/components/schemas/ListingPhoto' }
+    ListingPhoto:
+      type: object
+      required: [id, width, height]
+      properties:
+        id: { type: string, format: uuid }
+        width: { type: integer, minimum: 1, maximum: 1600 }
+        height: { type: integer, minimum: 1, maximum: 1600 }
     ListingSearchResult:
       type: object
       required: [listings, truncated, total, features, nextCursor]
