@@ -1,6 +1,8 @@
 package pl.rento.smoke;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
@@ -8,6 +10,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
+
+import javax.imageio.ImageIO;
 
 import com.codeborne.selenide.SelenideConfig;
 import com.codeborne.selenide.SelenideDriver;
@@ -25,6 +29,7 @@ import org.testng.annotations.Test;
 
 import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
+import static com.codeborne.selenide.Condition.image;
 import static com.codeborne.selenide.Condition.text;
 import static com.codeborne.selenide.Condition.visible;
 import static com.codeborne.selenide.CollectionCondition.exactTexts;
@@ -57,6 +62,46 @@ public class BrowserSmokeIT {
     @AfterMethod(alwaysRun = true)
     public void closeBrowser() {
         browser.close();
+    }
+
+    @Test(groups = "smoke")
+    public void ownerUploadsPublishesAndRemovesAPhotoInBrowser() throws Exception {
+        var owner = deployment.signIn(deployment.owner);
+        String title = "Photo smoke " + UUID.randomUUID();
+        String listing = deployment.createPrivateDraft(owner, title, "Fictional 11, Warsaw")
+                .then().statusCode(201).extract().path("id");
+        var file = Files.createTempFile("rento-photo-test-", ".png");
+        try {
+            ImageIO.write(new BufferedImage(48, 32, BufferedImage.TYPE_INT_RGB), "png", file.toFile());
+            renter.signIn(deployment.owner);
+
+            var row = browser.$$("ul.owner-list > li").findBy(text(title));
+            row.$$("button").findBy(exactText("Manage photos")).click();
+            row.$("input[type=file]").uploadFile(file.toFile());
+            row.$$("button").findBy(exactText("Upload photo")).click();
+            row.$("img[alt='Photo 1']").shouldHave(image);
+            row.$$("button").findBy(exactText("Publish")).click();
+            row.$$("a").findBy(exactText("View listing")).click();
+
+            var published = browser.$("[aria-label='Listing photos'] img").shouldHave(image);
+            String photoUrl = published.getAttribute("src");
+            var request = SmokeDeployment.request();
+            request.get(photoUrl).then().statusCode(200).contentType("image/jpeg");
+
+            browser.open("/owner");
+            row.$$("button").findBy(exactText("Unpublish")).click();
+            row.$$("button").findBy(exactText("Manage photos")).click();
+            row.$("button[aria-label='Remove photo 1']").click();
+            row.shouldHave(text("No photos yet."));
+            row.$$("button").findBy(exactText("Publish")).click();
+            row.$$("a").findBy(exactText("View listing")).click();
+            browser.$("h1").shouldHave(exactText(title));
+            browser.$("[aria-label='Listing photos']").shouldNot(exist);
+            request.get(photoUrl).then().statusCode(404);
+        } finally {
+            Files.deleteIfExists(file);
+            deployment.setPublication(owner, listing, false).then().statusCode(200);
+        }
     }
 
     @Test(groups = "smoke")

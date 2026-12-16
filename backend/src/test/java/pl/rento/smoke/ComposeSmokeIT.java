@@ -1,6 +1,9 @@
 package pl.rento.smoke;
 
+import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -18,6 +21,8 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+
+import javax.imageio.ImageIO;
 
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.SchemaRegistry;
@@ -48,6 +53,10 @@ public class ComposeSmokeIT {
     private static final String ISSUE_QUOTE = "/api/listings/{id}/stay-quotes";
     private static final String READ_QUOTE = "/api/stay-quotes/{id}";
     private static final String ACCEPT_QUOTE = "/api/renter/holds/{quoteId}";
+    private static final String OWNER_PHOTOS = "/api/owner/listings/{id}/photos";
+    private static final String OWNER_PHOTO = OWNER_PHOTOS + "/{photoId}";
+    private static final String PHOTO_PREVIEW = OWNER_PHOTO + "/preview";
+    private static final String PUBLIC_PHOTO = "/api/listings/{id}/photos/{photoId}";
 
     private final YAMLMapper yaml = new YAMLMapper();
     private final SchemaRegistry schemas = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
@@ -99,6 +108,80 @@ public class ComposeSmokeIT {
         var owned = requestAs(owner).get("/api/owner/listings");
         assertJsonResponse(owned, "/api/owner/listings", "get", 200);
         assertThat(owned.jsonPath().getList("id", String.class)).contains(listingId);
+    }
+
+    @Test(groups = "smoke")
+    public void photoResponsesMatchOpenApiAcrossPublicationAndRemoval() throws IOException {
+        var owner = signIn(deployment.owner);
+        String listing = createDraft(owner, "Photo contract " + UUID.randomUUID());
+        UUID photo = UUID.randomUUID();
+        var png = new ByteArrayOutputStream();
+        assertThat(ImageIO.write(new BufferedImage(48, 32, BufferedImage.TYPE_INT_RGB), "png", png)).isTrue();
+        byte[] source = png.toByteArray();
+
+        assertContractResponse(request().get(OWNER_PHOTOS, listing), OWNER_PHOTOS, "get", 401,
+                "application/problem+json");
+        var unsupported = requestAs(owner).multiPart("file", "other.txt", new byte[]{1, 2, 3}, "text/plain")
+                .put(OWNER_PHOTO, listing, UUID.randomUUID());
+        assertContractResponse(unsupported, OWNER_PHOTO, "put", 415, "application/problem+json");
+
+        var uploaded = requestAs(owner).multiPart("file", "photo.png", source, "image/png")
+                .put(OWNER_PHOTO, listing, photo);
+        assertJsonResponse(uploaded, OWNER_PHOTO, "put", 201);
+        var replay = requestAs(owner).multiPart("file", "photo.png", source, "image/png")
+                .put(OWNER_PHOTO, listing, photo);
+        assertJsonResponse(replay, OWNER_PHOTO, "put", 200);
+        assertThat(replay.jsonPath().getMap("$")).isEqualTo(uploaded.jsonPath().getMap("$"));
+
+        var photos = requestAs(owner).get(OWNER_PHOTOS, listing);
+        assertJsonResponse(photos, OWNER_PHOTOS, "get", 200);
+        assertThat(photos.jsonPath().getList("id", String.class)).containsExactly(photo.toString());
+        byte[] preview = assertPhotoResponse(requestAs(owner).get(PHOTO_PREVIEW, listing, photo), PHOTO_PREVIEW);
+        assertContractResponse(request().get(PUBLIC_PHOTO, listing, photo), PUBLIC_PHOTO, "get", 404,
+                "application/problem+json");
+
+        setPublication(owner, listing, true);
+        try {
+            var detail = request().get("/api/listings/{id}", listing);
+            assertJsonResponse(detail, "/api/listings/{id}", "get", 200);
+            assertThat(detail.jsonPath().getList("photos.id", String.class)).containsExactly(photo.toString());
+            byte[] published = assertPhotoResponse(request().get(PUBLIC_PHOTO, listing, photo), PUBLIC_PHOTO);
+            assertThat(published).containsExactly(preview);
+            var image = ImageIO.read(new ByteArrayInputStream(published));
+            assertThat(image).isNotNull();
+            assertThat(image.getWidth()).isEqualTo(uploaded.jsonPath().getInt("width"));
+            assertThat(image.getHeight()).isEqualTo(uploaded.jsonPath().getInt("height"));
+        } finally {
+            setPublication(owner, listing, false);
+        }
+
+        assertThat(responseDefinition(OWNER_PHOTO, "delete", 204).path("content").isMissingNode()).isTrue();
+        var removed = requestAs(owner).delete(OWNER_PHOTO, listing, photo);
+        removed.then().statusCode(204);
+        assertThat(removed.asByteArray()).isEmpty();
+        assertContractResponse(requestAs(owner).get(PHOTO_PREVIEW, listing, photo), PHOTO_PREVIEW, "get", 404,
+                "application/problem+json");
+        setPublication(owner, listing, true);
+        try {
+            assertContractResponse(request().get(PUBLIC_PHOTO, listing, photo), PUBLIC_PHOTO, "get", 404,
+                    "application/problem+json");
+        } finally {
+            setPublication(owner, listing, false);
+        }
+    }
+
+    private byte[] assertPhotoResponse(Response response, String path) {
+        var definition = responseDefinition(path, "get", 200);
+        var schema = definition.path("content").path("image/jpeg").path("schema");
+        assertThat(schema.path("type").asString()).isEqualTo("string");
+        assertThat(schema.path("format").asString()).isEqualTo("binary");
+        var cacheControl = definition.path("headers").path("Cache-Control");
+        assertThat(cacheControl.path("required").asBoolean()).isTrue();
+        String cachePolicy = cacheControl.path("schema").required("const").asString();
+        response.then().statusCode(200).contentType("image/jpeg").header("Cache-Control", cachePolicy);
+        byte[] bytes = response.asByteArray();
+        assertThat(bytes).startsWith((byte) 0xff, (byte) 0xd8);
+        return bytes;
     }
 
     @Test(groups = "smoke")
@@ -441,12 +524,7 @@ public class ComposeSmokeIT {
 
     private void assertContractResponse(Response response, String path, String method, int status, String mediaType) {
         response.then().statusCode(status).contentType(mediaType);
-        var responseDefinition = contract.path("paths").path(path).path(method).path("responses")
-                .path(Integer.toString(status));
-        if (responseDefinition.has("$ref")) {
-            responseDefinition = contract.at(responseDefinition.path("$ref").asString().substring(1));
-        }
-        var responseSchema = responseDefinition.path("content").path(mediaType).path("schema");
+        var responseSchema = responseDefinition(path, method, status).path("content").path(mediaType).path("schema");
         assertThat(responseSchema.isObject()).as("Response schema for %s %s (%s)", method, path, status).isTrue();
 
         var schema = yaml.createObjectNode();
@@ -455,6 +533,15 @@ public class ComposeSmokeIT {
         var errors = schemas.getSchema(schema).validate(response.asString(), InputFormat.JSON,
                 context -> context.executionConfig(config -> config.formatAssertionsEnabled(true)));
         assertThat(errors).as("Response for %s %s (%s)", method, path, status).isEmpty();
+    }
+
+    private JsonNode responseDefinition(String path, String method, int status) {
+        var response = contract.path("paths").path(path).path(method).path("responses").path(Integer.toString(status));
+        if (response.has("$ref")) {
+            response = contract.at(response.path("$ref").asString().substring(1));
+        }
+        assertThat(response.isObject()).as("Response for %s %s (%s) is documented", method, path, status).isTrue();
+        return response;
     }
 
     private String createDraft(Session owner, String title) {
