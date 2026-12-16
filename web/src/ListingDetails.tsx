@@ -2,6 +2,7 @@ import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { ListingPhotoImage } from './ListingPhotoImage'
 import { StayEstimate, type StayEstimateProps } from './StayEstimate'
 import { useRenterSession, type RenterSession } from './renterSession'
 
@@ -17,17 +18,25 @@ export function ListingDetails({ id, checkIn, checkOut }: StayEstimateProps) {
     },
   })
 
+  const rental = listing.data
+
   return (
     <main>
       <Link to="/">Browse rentals</Link>
       {listing.isPending && <p role="status">Loading rental…</p>}
       {listing.isError && <Alert color="red">Rental details could not be loaded.</Alert>}
-      {listing.isSuccess && (listing.data ? (
+      {listing.isSuccess && (rental ? (
         <article>
-          <h1>{listing.data.title}</h1>
-          {listing.data.maxGuests !== null && <p>Guest capacity: {listing.data.maxGuests}</p>}
-          {listing.data.description && <p>{listing.data.description}</p>}
-          {listing.data.ownerContactAvailable && <ContactOwner listingId={id} />}
+          <h1>{rental.title}</h1>
+          {rental.photos.length > 0 && <ul aria-label="Listing photos" className="listing-photo-grid">
+            {rental.photos.map((photo, index) => <li key={photo.id}>
+              <ListingPhotoImage photo={photo} src={api.listingPhotoUrl(id, photo.id)}
+                alt={`${rental.title}, photo ${index + 1}`} />
+            </li>)}
+          </ul>}
+          {rental.maxGuests !== null && <p>Guest capacity: {rental.maxGuests}</p>}
+          {rental.description && <p>{rental.description}</p>}
+          {rental.ownerContactAvailable && <ContactOwner listingId={id} />}
           <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={id} checkIn={checkIn} checkOut={checkOut} />
         </article>
       ) : <h1>Rental unavailable</h1>)}
