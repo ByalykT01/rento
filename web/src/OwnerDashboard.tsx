@@ -4,6 +4,7 @@ import { DatePickerInput } from '@mantine/dates'
 import { useState, type SubmitEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { OwnerListingPhotos } from './OwnerListingPhotos'
 import './owner.css'
 import type { components } from './api.generated'
 
@@ -42,6 +43,7 @@ export function OwnerDashboard() {
 function OwnedListings({ session }: { session: Session }) {
   const client = useQueryClient()
   const [calendarId, setCalendarId] = useState<string | null>(null)
+  const [photosId, setPhotosId] = useState<string | null>(null)
   const [locationError, setLocationError] = useState(false)
   const [edit, setEdit] = useState<Edit | null>(null)
   const listings = useQuery({
@@ -170,11 +172,17 @@ function OwnedListings({ session }: { session: Session }) {
                   onClick={() => save.mutate({ id: listing.id, published: listing.status === 'DRAFT' })}>
                   {listing.status === 'DRAFT' ? 'Publish' : 'Unpublish'}
                 </Button>
+                <Button type="button" aria-expanded={photosId === listing.id}
+                  onClick={() => setPhotosId(photosId === listing.id ? null : listing.id)}>
+                  {photosId === listing.id ? 'Hide photos' : 'Manage photos'}
+                </Button>
                 <Button type="button" aria-expanded={calendarId === listing.id}
                   onClick={() => setCalendarId(calendarId === listing.id ? null : listing.id)}>
                   {calendarId === listing.id ? 'Hide calendar' : 'Manage calendar'}
                 </Button>
               </div>
+              {photosId === listing.id && <OwnerListingPhotos
+                session={session} listingId={listing.id} draft={listing.status === 'DRAFT'} />}
               {calendarId === listing.id && <OwnerCalendar session={session} listingId={listing.id} />}
             </li>
           ))}

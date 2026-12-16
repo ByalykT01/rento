@@ -60,6 +60,17 @@ export const api = {
     http.put<Schema['OwnerListing']>(ownerListing(id), draft, csrf(session)),
   setPublication: (id: string, publication: Schema['Publication'], session: Schema['Session']) =>
     http.put<Schema['OwnerListing']>(`${ownerListing(id)}/publication`, publication, csrf(session)),
+  ownerPhotos: (id: string, signal: AbortSignal) =>
+    http.get<Schema['ListingPhoto'][]>(`${ownerListing(id)}/photos`, { signal }),
+  uploadListingPhoto: (id: string, photoId: string, file: File, session: Schema['Session']) => {
+    const body = new FormData()
+    body.set('file', file)
+    return http.put<Schema['ListingPhoto'] | Schema['Problem']>(
+      `${ownerListing(id)}/photos/${encodeURIComponent(photoId)}`, body, csrf(session))
+  },
+  removeListingPhoto: (id: string, photoId: string, session: Schema['Session']) =>
+    http.delete<void>(`${ownerListing(id)}/photos/${encodeURIComponent(photoId)}`, csrf(session)),
+  ownerPhotoUrl: (id: string, photoId: string) => `${ownerListing(id)}/photos/${encodeURIComponent(photoId)}/preview`,
   confirmedStays: (id: string, signal: AbortSignal) =>
     http.get<Schema['ConfirmedStay'][]>(`${ownerListing(id)}/bookings`, { signal }),
   calendarBlocks: (id: string, signal: AbortSignal) =>
