@@ -18,7 +18,7 @@ final class FakePaymentProvider implements PaymentProvider {
 
     @Override
     public synchronized Snapshot create(String key, UUID bookingId, String currency, long totalGrosz) {
-        String id = operations.computeIfAbsent(key, ignored -> bookingId.toString());
+        String id = operations.computeIfAbsent(key, ignored -> UUID.randomUUID().toString());
         var result = intents.computeIfAbsent(id,
                 ignored -> new Snapshot(account(), id, bookingId, currency, totalGrosz, 0, State.AWAITING_AUTHORIZATION));
         if (loseCreateResponse) {
@@ -73,6 +73,11 @@ final class FakePaymentProvider implements PaymentProvider {
         var old = intents.get(id);
         intents.put(id, new Snapshot(old.account(), id, old.bookingId(), old.currency(), old.totalGrosz(),
                 amount, State.CAPTURED));
+    }
+
+    synchronized String intentId(UUID booking) {
+        return intents.values().stream().filter(intent -> intent.bookingId().equals(booking))
+                .map(Snapshot::intentId).findFirst().orElse(null);
     }
 
     synchronized int captureCount() { return captures; }

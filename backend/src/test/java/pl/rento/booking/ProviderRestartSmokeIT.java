@@ -75,8 +75,8 @@ public class ProviderRestartSmokeIT {
                 try {
                     signIn(browser);
                     browser.$$("button").findBy(exactText("Start checkout")).click();
-                    await().atMost(WAIT).until(() -> provider.ledger.retrieve(booking.toString()) != null);
-                    provider.ledger.setState(booking.toString(), PaymentProvider.State.AUTHORIZED);
+                    await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
+                    provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.AUTHORIZED);
                     assertThat(provider.awaitCapture()).isTrue();
                     browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
                             .shouldHave(text("Payment pending"));

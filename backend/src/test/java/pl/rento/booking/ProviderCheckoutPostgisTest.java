@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.testng.AbstractTransactionalTestNGSpringContextTests;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testng.annotations.Test;
@@ -26,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @PostgisIntegration
+@TestPropertySource(properties = "rento.provider.worker.enabled=false")
 @Import(ProviderCheckoutPostgisTest.ProviderConfiguration.class)
 public class ProviderCheckoutPostgisTest extends AbstractTransactionalTestNGSpringContextTests {
     private static final String ENDPOINT = "/api/renter/bookings/{id}/payment-attempt";
