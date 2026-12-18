@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.testng.AbstractTestNGSpringContextTests;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
 import org.testng.annotations.AfterMethod;
@@ -26,6 +27,7 @@ import pl.rento.testing.PostgisIntegration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -47,6 +49,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
     @Autowired BookingService bookings;
     @Autowired FakePaymentProvider provider;
     @Autowired MockMvc mvc;
+    @Autowired TransactionTemplate transactions;
     @Autowired PrometheusMeterRegistry metrics;
 
     private UUID listing;
@@ -89,9 +92,14 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
                 barrier.await(5, TimeUnit.SECONDS);
                 return attempts.start(() -> "first", booking);
             });
-            barrier.await(5, TimeUnit.SECONDS);
-            var second = executor.submit(() -> attempts.start(() -> "first", booking));
-            assertThat(first.get(5, TimeUnit.SECONDS).attempt()).isEqualTo(second.get(5, TimeUnit.SECONDS).attempt());
+            var second = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return attempts.start(() -> "first", booking);
+            });
+            var firstResult = first.get(5, TimeUnit.SECONDS);
+            var secondResult = second.get(5, TimeUnit.SECONDS);
+            assertThat(firstResult.attempt()).isEqualTo(secondResult.attempt());
+            assertThat(firstResult.created()).isNotEqualTo(secondResult.created());
         }
 
         provider.loseCreateResponse();
@@ -220,6 +228,62 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         runNext();
         assertThat(oldest.value()).isZero();
         assertThat(outstanding.value()).isZero();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void authorizationChecksDeadlineAfterWaitingForInventoryLock() throws Exception {
+        attempts.start(() -> "first", booking);
+        runNext();
+        provider.setState(booking.toString(), PaymentProvider.State.AUTHORIZED);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var pending = transactions.execute(transaction -> {
+                int pid = jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single();
+                jdbc.sql("SELECT quote_id FROM reservation_holds WHERE quote_id = ? FOR UPDATE")
+                        .param(booking).query(UUID.class).single();
+                var result = executor.submit(this::runNext);
+                await().pollInSameThread().atMost(java.time.Duration.ofSeconds(5)).until(() -> jdbc.sql("""
+                        SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))
+                        """).param(pid).query(Boolean.class).single());
+                expireHold();
+                return result;
+            });
+            pending.get(10, TimeUnit.SECONDS);
+        }
+        runNext();
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.EXPIRED);
+        assertThat(provider.retrieve(booking.toString()).state()).isEqualTo(PaymentProvider.State.VOIDED);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void mismatchedCaptureRequiresReviewAndRetainsInventory() {
+        attempts.start(() -> "first", booking);
+        runNext();
+        provider.setState(booking.toString(), PaymentProvider.State.AUTHORIZED);
+        runNext();
+        provider.setCapturedAmount(booking.toString(), 49_999);
+        runNext();
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURE_PENDING);
+        assertThat(metrics.get("rento.provider.work.review").gauge().value()).isEqualTo(1);
+        assertThatThrownBy(() -> holds.accept(() -> "second", competingQuote))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void awaitingAuthorizationCanResumeOnTheSameIntent() {
+        int count = provider.intentCount();
+        attempts.start(() -> "first", booking);
+        runNext();
+        runNext();
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.AWAITING_AUTHORIZATION);
+        assertThat(holds.active(() -> "first")).extracting(HoldService.Hold::quoteId).containsExactly(booking);
+        assertThat(attempts.start(() -> "first", booking).created()).isFalse();
+        provider.setState(booking.toString(), PaymentProvider.State.AUTHORIZED);
+        dueNow();
+        runNext();
+        runNext();
+        assertThat(provider.intentCount()).isEqualTo(count + 1);
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURED);
     }
 
     private PaymentAttempts.Status readStatus() {

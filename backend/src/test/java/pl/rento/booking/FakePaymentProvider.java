@@ -69,6 +69,12 @@ final class FakePaymentProvider implements PaymentProvider {
                 state == State.CAPTURED ? old.totalGrosz() : 0, state));
     }
 
+    synchronized void setCapturedAmount(String id, long amount) {
+        var old = intents.get(id);
+        intents.put(id, new Snapshot(old.account(), id, old.bookingId(), old.currency(), old.totalGrosz(),
+                amount, State.CAPTURED));
+    }
+
     synchronized int captureCount() { return captures; }
     synchronized int intentCount() { return intents.size(); }
     synchronized void loseCaptureResponse() { loseCaptureResponse = true; }
