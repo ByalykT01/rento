@@ -30,7 +30,7 @@ class BookingService {
     private static final String SELECT_BOOKING = """
             SELECT h.quote_id AS id, l.title, h.check_in, h.check_out, h.currency,
                    h.nightly_rate_grosz::bigint * (h.check_out - h.check_in) AS total_grosz,
-                   h.booking_status AS status
+                   h.booking_status AS status, h.checkout_mode
             FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
             WHERE h.renter = ?
             """;
@@ -59,6 +59,7 @@ class BookingService {
         var booking = jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ?").params(username, id)
                 .query(Booking.class).optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        requireDemo(booking);
         if (booking.status() != BookingStatus.HELD) return booking;
 
         // Listing edits and new approvals take the listing lock before the hold lock.
@@ -67,6 +68,7 @@ class BookingService {
                 WHERE h.quote_id = ? AND h.renter = ? FOR UPDATE OF l
                 """).params(id, username).query(String.class).optional().orElse(null);
         booking = bookingForUpdate(username, id);
+        requireDemo(booking);
         if (booking.status() != BookingStatus.HELD) return booking;
         if (!"PUBLISHED".equals(publication)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The listing is no longer published");
@@ -98,6 +100,7 @@ class BookingService {
     public Booking cancel(Principal renter, UUID id) {
         String username = renter.getName();
         var booking = bookingForUpdate(username, id);
+        requireDemo(booking);
         if (booking.status() == BookingStatus.CANCELLED) return booking;
         if (!booking.isCancellable()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only confirmed bookings before check-in day can be cancelled");
@@ -120,7 +123,7 @@ class BookingService {
         jdbc.sql("""
                 WITH batch AS (
                     SELECT h.quote_id FROM reservation_holds h
-                    WHERE h.booking_status = 'CAPTURE_PENDING'
+                    WHERE h.booking_status = 'CAPTURE_PENDING' AND h.checkout_mode = 'DEMO'
                       AND EXISTS (SELECT 1 FROM unit_calendar c WHERE c.hold_id = h.quote_id)
                     ORDER BY h.payment_accepted_at NULLS FIRST, h.quote_id
                     LIMIT 25 FOR UPDATE SKIP LOCKED
@@ -133,15 +136,21 @@ class BookingService {
                 .forEach(events::publishEvent);
     }
 
+    private static void requireDemo(Booking booking) {
+        if (booking.checkoutMode() != CheckoutMode.DEMO) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking requires provider checkout");
+        }
+    }
+
     enum Outcome { APPROVE, DECLINE }
     private record Eligibility(OffsetDateTime expiresAt, OffsetDateTime checkedAt, boolean hasCalendar) {}
     enum BookingStatus { HELD, CAPTURE_PENDING, CONFIRMED, CANCELLED }
     record Payment(Outcome outcome) {}
     record BookingLocation(String address, double longitude, double latitude) {}
     record Booking(UUID id, String title, LocalDate checkIn, LocalDate checkOut, String currency,
-                   long totalGrosz, BookingStatus status) {
+                   long totalGrosz, BookingStatus status, CheckoutMode checkoutMode) {
         public boolean isCancellable() {
-            return status == BookingStatus.CONFIRMED && checkIn.isAfter(StayAdmission.today());
+            return checkoutMode == CheckoutMode.DEMO && status == BookingStatus.CONFIRMED && checkIn.isAfter(StayAdmission.today());
         }
     }
 }

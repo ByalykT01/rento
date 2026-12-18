@@ -312,7 +312,7 @@ paths:
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
         '409':
-          description: The listing was withdrawn before first approval.
+          description: The listing was withdrawn before first approval or the booking requires provider checkout.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -353,7 +353,7 @@ paths:
       - $ref: '#/components/parameters/id'
     put:
       operationId: cancelBooking
-      summary: Cancel a confirmed booking
+      summary: Cancel a confirmed demo booking
       security:
         - session: []
           csrf: []
@@ -1083,9 +1083,12 @@ components:
       allOf:
         - $ref: '#/components/schemas/ConfirmedStay'
         - type: object
-          required: [id, title, status, cancellable]
+          required: [id, title, status, cancellable, checkoutMode]
           properties:
             id: { type: string, format: uuid }
             title: { type: string }
             status: { enum: [CAPTURE_PENDING, CONFIRMED, CANCELLED] }
-            cancellable: { type: boolean }
+            cancellable: { type: boolean, description: Whether the booking can currently be cancelled. }
+            checkoutMode: { $ref: '#/components/schemas/CheckoutMode' }
+    CheckoutMode:
+      enum: [DEMO, PROVIDER]

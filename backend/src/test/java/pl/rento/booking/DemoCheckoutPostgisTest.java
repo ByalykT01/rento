@@ -225,6 +225,35 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
         ownerBookings("other-owner").andExpect(status().isNotFound());
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void demoWorkerAndCommandsCannotMutateProviderBookings() throws Exception {
+        authorizePayment();
+        var provider = quotes.issue(listingId, new StayDates(checkIn.plusDays(2), checkIn.plusDays(4)));
+        holds.accept(renter, provider.id());
+        jdbc.sql("""
+                UPDATE reservation_holds SET checkout_mode = 'PROVIDER', booking_status = 'CAPTURE_PENDING',
+                    payment_accepted_at = clock_timestamp() - interval '90 seconds'
+                WHERE quote_id = ?
+                """).param(provider.id()).update();
+
+        checkout.captureAuthorizedPayments();
+
+        assertThat(checkout.list(renter)).extracting(BookingService.Booking::status)
+                .containsExactly(BookingService.BookingStatus.CONFIRMED, BookingService.BookingStatus.CAPTURE_PENDING);
+        assertThat(metrics.get("rento.payment.pending.oldest").gauge().value()).isZero();
+        var account = user(RENTER_USERNAME).roles("RENTER");
+        mvc.perform(put("/api/renter/bookings/{id}", provider.id()).with(account).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"outcome\":\"APPROVE\"}"))
+                .andExpect(status().isConflict());
+
+        jdbc.sql("UPDATE reservation_holds SET booking_status = 'CONFIRMED' WHERE quote_id = ?")
+                .param(provider.id()).update();
+        mvc.perform(put("/api/renter/bookings/{id}/cancellation", provider.id()).with(account).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/renter/bookings").with(account))
+                .andExpect(jsonPath("$[1].cancellable").value(false));
+    }
+
     private BookingService.Booking authorizePayment() {
         holds.accept(renter, quoteId);
         return checkout.pay(renter, quoteId, APPROVE);

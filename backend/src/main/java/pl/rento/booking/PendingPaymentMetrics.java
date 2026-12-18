@@ -30,14 +30,14 @@ class PendingPaymentMetrics implements MeterBinder {
     private double oldestAgeSeconds() {
         return jdbc.sql("""
                 SELECT greatest(0, extract(epoch FROM statement_timestamp() - min(payment_accepted_at)))
-                FROM reservation_holds WHERE booking_status = 'CAPTURE_PENDING'
+                FROM reservation_holds WHERE checkout_mode = 'DEMO' AND booking_status = 'CAPTURE_PENDING'
                 """).query(Double.class).single();
     }
 
     private long missingTimestamps() {
         return jdbc.sql("""
                 SELECT count(*) FROM reservation_holds
-                WHERE booking_status = 'CAPTURE_PENDING' AND payment_accepted_at IS NULL
+                WHERE checkout_mode = 'DEMO' AND booking_status = 'CAPTURE_PENDING' AND payment_accepted_at IS NULL
                 """).query(Long.class).single();
     }
 }

@@ -281,7 +281,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Cancel a confirmed booking */
+        /** Cancel a confirmed demo booking */
         put: operations["cancelBooking"];
         post?: never;
         delete?: never;
@@ -789,8 +789,12 @@ export interface components {
             title: string;
             /** @enum {unknown} */
             status: "CAPTURE_PENDING" | "CONFIRMED" | "CANCELLED";
+            /** @description Whether the booking can currently be cancelled. */
             cancellable: boolean;
+            checkoutMode: components["schemas"]["CheckoutMode"];
         };
+        /** @enum {unknown} */
+        CheckoutMode: "DEMO" | "PROVIDER";
     };
     responses: {
         /** @description A processed JPEG */
@@ -1342,7 +1346,7 @@ export interface operations {
             402: components["responses"]["Error402"];
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
-            /** @description The listing was withdrawn before first approval. */
+            /** @description The listing was withdrawn before first approval or the booking requires provider checkout. */
             409: {
                 headers: {
                     [name: string]: unknown;
