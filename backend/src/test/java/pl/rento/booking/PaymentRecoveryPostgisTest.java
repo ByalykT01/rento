@@ -42,6 +42,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
     @Autowired HoldService holds;
     @Autowired PaymentAttempts attempts;
     @Autowired PaymentWork work;
+    @Autowired PaymentNotifications notifications;
     @Autowired BookingService bookings;
     @Autowired FakePaymentProvider provider;
     @Autowired MockMvc mvc;
@@ -66,6 +67,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @AfterMethod(alwaysRun = true)
     public void cleanUp() {
+        jdbc.sql("DELETE FROM payment_events WHERE provider_intent_id = ?").param(booking.toString()).update();
         jdbc.sql("DELETE FROM payment_operations WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM payment_attempts WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM reservation_holds WHERE unit_id = ?").param(listing).update();
@@ -177,6 +179,25 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CREATING);
         work.resolve(replacement, snapshot);
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.AWAITING_AUTHORIZATION);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void duplicateAndOldEventsOnlyWakeUnfinishedOperations() {
+        attempts.start(() -> "first", booking);
+        runNext();
+        runNext();
+        provider.setState(booking.toString(), PaymentProvider.State.AUTHORIZED);
+        notifications.receive(provider.name(), provider.account(), "authorization-" + booking, booking.toString());
+        notifications.receive(provider.name(), provider.account(), "authorization-" + booking, booking.toString());
+        runNext();
+        runNext();
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURED);
+
+        notifications.receive(provider.name(), provider.account(), "old-authorization-" + booking, booking.toString());
+        assertThat(new PaymentWorker(work, Optional.of(provider)).processOne(provider)).isFalse();
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURED);
+        assertThat(jdbc.sql("SELECT count(*) FROM payment_events WHERE provider_intent_id = ?")
+                .param(booking.toString()).query(Integer.class).single()).isEqualTo(2);
     }
 
     private PaymentAttempts.Status readStatus() {
