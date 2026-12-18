@@ -20,7 +20,7 @@ final class FakePaymentProvider implements PaymentProvider {
     public synchronized Snapshot create(String key, UUID bookingId, String currency, long totalGrosz) {
         String id = operations.computeIfAbsent(key, ignored -> bookingId.toString());
         var result = intents.computeIfAbsent(id,
-                ignored -> new Snapshot(account(), id, currency, totalGrosz, State.AWAITING_AUTHORIZATION));
+                ignored -> new Snapshot(account(), id, bookingId, currency, totalGrosz, 0, State.AWAITING_AUTHORIZATION));
         if (loseCreateResponse) {
             loseCreateResponse = false;
             throw new IllegalStateException("Simulated lost create response");
@@ -65,7 +65,8 @@ final class FakePaymentProvider implements PaymentProvider {
 
     synchronized void setState(String id, State state) {
         var old = intents.get(id);
-        intents.put(id, new Snapshot(old.account(), id, old.currency(), old.totalGrosz(), state));
+        intents.put(id, new Snapshot(old.account(), id, old.bookingId(), old.currency(), old.totalGrosz(),
+                state == State.CAPTURED ? old.totalGrosz() : 0, state));
     }
 
     synchronized int captureCount() { return captures; }

@@ -22,5 +22,6 @@ interface PaymentProvider {
 
     enum State { AWAITING_AUTHORIZATION, AUTHORIZED, CAPTURED, FAILED, VOIDED }
 
-    record Snapshot(String account, String intentId, String currency, long totalGrosz, State state) {}
+    record Snapshot(String account, String intentId, UUID bookingId, String currency, long totalGrosz,
+                    long capturedGrosz, State state) {}
 }

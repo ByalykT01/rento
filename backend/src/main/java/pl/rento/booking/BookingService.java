@@ -144,7 +144,7 @@ class BookingService {
 
     enum Outcome { APPROVE, DECLINE }
     private record Eligibility(OffsetDateTime expiresAt, OffsetDateTime checkedAt, boolean hasCalendar) {}
-    enum BookingStatus { HELD, CAPTURE_PENDING, CONFIRMED, CANCELLED }
+    enum BookingStatus { HELD, CAPTURE_PENDING, CONFIRMED, CANCELLED, PAYMENT_FAILED }
     record Payment(Outcome outcome) {}
     record BookingLocation(String address, double longitude, double latitude) {}
     record Booking(UUID id, String title, LocalDate checkIn, LocalDate checkOut, String currency,

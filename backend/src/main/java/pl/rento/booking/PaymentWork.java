@@ -1,0 +1,235 @@
+package pl.rento.booking;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import pl.rento.inventory.StayAdmission;
+
+@Service
+@Profile({"local-renter", "private-staging"})
+class PaymentWork {
+    private final JdbcClient jdbc;
+
+    PaymentWork(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Transactional
+    public Optional<Claim> claim(PaymentProvider provider) {
+        return jdbc.sql("""
+                WITH due AS (
+                    SELECT o.booking_id, o.kind
+                    FROM payment_operations o JOIN payment_attempts p USING (booking_id)
+                    WHERE o.completed_at IS NULL AND o.review_reason IS NULL
+                      AND o.next_run_at <= clock_timestamp()
+                      AND (o.lease_until IS NULL OR o.lease_until <= clock_timestamp())
+                      AND p.provider = ? AND p.provider_account = ?
+                    ORDER BY o.next_run_at, o.booking_id, o.kind
+                    LIMIT 1 FOR UPDATE OF o SKIP LOCKED
+                )
+                UPDATE payment_operations o SET claim_token = ?, lease_until = clock_timestamp() + interval '30 seconds',
+                    first_claimed_at = coalesce(o.first_claimed_at, clock_timestamp()), claim_count = o.claim_count + 1
+                FROM due, payment_attempts p
+                WHERE o.booking_id = due.booking_id AND o.kind = due.kind AND p.booking_id = o.booking_id
+                RETURNING o.booking_id, o.kind, o.claim_token, o.first_claimed_at,
+                    clock_timestamp() AS checked_at, p.provider_account, p.provider_intent_id, p.currency, p.total_grosz
+                """).params(provider.name(), provider.account(), UUID.randomUUID()).query(Claim.class).optional();
+    }
+
+    @Transactional
+    public void resolve(Claim claim, PaymentProvider.Snapshot snapshot) {
+        UUID id = claim.bookingId();
+        String publication = jdbc.sql("""
+                SELECT l.status FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
+                WHERE h.quote_id = ? FOR UPDATE OF l
+                """).param(id).query(String.class).single();
+        var hold = jdbc.sql("""
+                SELECT booking_status, checkout_mode, check_in, expires_at
+                FROM reservation_holds WHERE quote_id = ? FOR UPDATE
+                """).param(id).query(Hold.class).single();
+        String intent = jdbc.sql("SELECT coalesce(provider_intent_id, '') FROM payment_attempts WHERE booking_id = ? FOR UPDATE")
+                .param(id).query(String.class).single();
+        boolean current = jdbc.sql("""
+                SELECT claim_token = ? AND lease_until > clock_timestamp()
+                       AND completed_at IS NULL AND review_reason IS NULL
+                FROM payment_operations WHERE booking_id = ? AND kind = ? FOR UPDATE
+                """).params(claim.claimToken(), id, claim.kind().name()).query(Boolean.class).optional().orElse(false);
+        if (!current) return;
+
+        if (hold.checkoutMode() != CheckoutMode.PROVIDER || !claim.matches(snapshot)
+                || (!intent.isEmpty() && !intent.equals(snapshot.intentId()))) {
+            review(claim, "Provider result or checkout mode mismatch");
+            return;
+        }
+
+        boolean calendar = jdbc.sql("SELECT EXISTS (SELECT 1 FROM unit_calendar WHERE hold_id = ?)")
+                .param(id).query(Boolean.class).single();
+        var now = jdbc.sql("SELECT clock_timestamp()").query(OffsetDateTime.class).single();
+        boolean eligible = hold.bookingStatus().equals("HELD") && calendar && "PUBLISHED".equals(publication)
+                && hold.expiresAt().isAfter(now) && !hold.checkIn().isBefore(StayAdmission.propertyDay(now.toInstant()));
+
+        if (claim.kind() == Kind.CREATE) {
+            if (snapshot.state() == PaymentProvider.State.CAPTURED) {
+                review(claim, "Unexpected capture during intent creation");
+                return;
+            }
+            jdbc.sql("""
+                    UPDATE payment_attempts SET provider_intent_id = ?, status = 'AWAITING_AUTHORIZATION'
+                    WHERE booking_id = ?
+                    """).params(snapshot.intentId(), id).update();
+            complete(claim);
+            enqueue(id, Kind.CHECK);
+            return;
+        }
+
+        switch (claim.kind()) {
+            case CHECK -> {
+                if (!"HELD".equals(hold.bookingStatus())) {
+                    review(claim, "Authorization work has no unpaid hold");
+                } else {
+                    checkAuthorization(claim, snapshot.state(), eligible, now);
+                }
+            }
+            case CAPTURE -> resolveCapture(claim, snapshot.state(), hold.bookingStatus(), calendar);
+            case VOID -> resolveVoid(claim, snapshot.state(), hold.bookingStatus());
+            case CREATE -> throw new IllegalStateException("Create operation already handled");
+        }
+    }
+
+    private void checkAuthorization(Claim claim, PaymentProvider.State state, boolean eligible, OffsetDateTime now) {
+        UUID id = claim.bookingId();
+        switch (state) {
+            case CAPTURED -> review(claim, "Capture without accepted authorization");
+            case FAILED, VOIDED -> fail(claim, PaymentAttempts.Status.FAILED);
+            case AUTHORIZED, AWAITING_AUTHORIZATION -> {
+                if (!eligible) {
+                    complete(claim);
+                    enqueue(id, Kind.VOID);
+                } else if (state == PaymentProvider.State.AUTHORIZED) {
+                    jdbc.sql("""
+                            UPDATE reservation_holds SET booking_status = 'CAPTURE_PENDING', payment_accepted_at = ?
+                            WHERE quote_id = ?
+                            """).params(now, id).update();
+                    setStatus(id, PaymentAttempts.Status.CAPTURE_PENDING);
+                    complete(claim);
+                    enqueue(id, Kind.CAPTURE);
+                } else {
+                    retry(claim);
+                }
+            }
+        }
+    }
+
+    private void resolveCapture(Claim claim, PaymentProvider.State state, String bookingStatus, boolean calendar) {
+        if (!"CAPTURE_PENDING".equals(bookingStatus)) {
+            review(claim, "Capture work has no accepted booking");
+            return;
+        }
+        switch (state) {
+            case CAPTURED -> {
+                if (!calendar) {
+                    review(claim, "Captured payment has no matching calendar row");
+                    return;
+                }
+                jdbc.sql("UPDATE reservation_holds SET booking_status = 'CONFIRMED' WHERE quote_id = ?")
+                        .param(claim.bookingId()).update();
+                setStatus(claim.bookingId(), PaymentAttempts.Status.CAPTURED);
+                complete(claim);
+            }
+            case FAILED, VOIDED -> fail(claim, PaymentAttempts.Status.FAILED);
+            case AWAITING_AUTHORIZATION, AUTHORIZED -> retry(claim);
+        }
+    }
+
+    private void resolveVoid(Claim claim, PaymentProvider.State state, String bookingStatus) {
+        if (!"HELD".equals(bookingStatus) || state == PaymentProvider.State.CAPTURED) {
+            review(claim, "Cannot void a captured or accepted booking");
+            return;
+        }
+        if (state == PaymentProvider.State.VOIDED || state == PaymentProvider.State.FAILED) {
+            fail(claim, PaymentAttempts.Status.EXPIRED);
+        } else {
+            retry(claim);
+        }
+    }
+
+    private void fail(Claim claim, PaymentAttempts.Status status) {
+        UUID id = claim.bookingId();
+        jdbc.sql("UPDATE reservation_holds SET booking_status = 'PAYMENT_FAILED' WHERE quote_id = ?").param(id).update();
+        jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(id).update();
+        setStatus(id, status);
+        complete(claim);
+    }
+
+    private void setStatus(UUID id, PaymentAttempts.Status status) {
+        jdbc.sql("UPDATE payment_attempts SET status = ? WHERE booking_id = ?").params(status.name(), id).update();
+    }
+
+    private void enqueue(UUID id, Kind kind) {
+        jdbc.sql("INSERT INTO payment_operations (booking_id, kind) VALUES (?, ?)")
+                .params(id, kind.name()).update();
+    }
+
+    private void complete(Claim claim) {
+        jdbc.sql("""
+                UPDATE payment_operations SET completed_at = clock_timestamp(), claim_token = NULL, lease_until = NULL
+                WHERE booking_id = ? AND kind = ? AND claim_token = ?
+                """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
+    }
+
+    boolean captureAllowed(Claim claim) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM reservation_holds h
+                    JOIN unit_calendar c ON c.hold_id = h.quote_id
+                    JOIN payment_operations o ON o.booking_id = h.quote_id
+                    WHERE h.quote_id = ? AND h.checkout_mode = 'PROVIDER'
+                      AND h.booking_status = 'CAPTURE_PENDING' AND o.kind = 'CAPTURE'
+                      AND o.claim_token = ? AND o.lease_until > clock_timestamp()
+                )
+                """).params(claim.bookingId(), claim.claimToken()).query(Boolean.class).single();
+    }
+
+    void retry(Claim claim) {
+        jdbc.sql("""
+                UPDATE payment_operations SET claim_token = NULL, lease_until = NULL,
+                    next_run_at = clock_timestamp() + make_interval(secs => least(30, claim_count))
+                WHERE booking_id = ? AND kind = ? AND claim_token = ? AND lease_until > clock_timestamp()
+                """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
+    }
+
+    void review(Claim claim, String reason) {
+        jdbc.sql("""
+                UPDATE payment_operations SET review_reason = ?, claim_token = NULL, lease_until = NULL
+                WHERE booking_id = ? AND kind = ? AND claim_token = ? AND lease_until > clock_timestamp()
+                """).params(reason, claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
+    }
+
+    enum Kind { CREATE, CHECK, CAPTURE, VOID }
+
+    record Claim(UUID bookingId, Kind kind, UUID claimToken, OffsetDateTime firstClaimedAt,
+                 OffsetDateTime checkedAt, String providerAccount, String providerIntentId, String currency,
+                 long totalGrosz) {
+        String operationKey() {
+            return bookingId + ":" + kind;
+        }
+
+        boolean matches(PaymentProvider.Snapshot result) {
+            return result != null && providerAccount.equals(result.account())
+                    && bookingId.equals(result.bookingId()) && currency.equals(result.currency())
+                    && totalGrosz == result.totalGrosz() && result.intentId() != null && !result.intentId().isBlank()
+                    && (providerIntentId == null || providerIntentId.equals(result.intentId()))
+                    && result.state() != null
+                    && result.capturedGrosz() == (result.state() == PaymentProvider.State.CAPTURED ? totalGrosz : 0);
+        }
+    }
+
+    private record Hold(String bookingStatus, CheckoutMode checkoutMode, LocalDate checkIn, OffsetDateTime expiresAt) {}
+}

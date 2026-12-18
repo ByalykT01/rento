@@ -812,7 +812,7 @@ export interface components {
             id: string;
             title: string;
             /** @enum {unknown} */
-            status: "CAPTURE_PENDING" | "CONFIRMED" | "CANCELLED";
+            status: "CAPTURE_PENDING" | "CONFIRMED" | "CANCELLED" | "PAYMENT_FAILED";
             /** @description Whether the booking can currently be cancelled. */
             cancellable: boolean;
             checkoutMode: components["schemas"]["CheckoutMode"];

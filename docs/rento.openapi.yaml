@@ -1143,7 +1143,7 @@ components:
           properties:
             id: { type: string, format: uuid }
             title: { type: string }
-            status: { enum: [CAPTURE_PENDING, CONFIRMED, CANCELLED] }
+            status: { enum: [CAPTURE_PENDING, CONFIRMED, CANCELLED, PAYMENT_FAILED] }
             cancellable: { type: boolean, description: Whether the booking can currently be cancelled. }
             checkoutMode: { $ref: '#/components/schemas/CheckoutMode' }
     CheckoutMode:

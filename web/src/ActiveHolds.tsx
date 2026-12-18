@@ -14,6 +14,7 @@ const bookingLabels = {
   CAPTURE_PENDING: 'Processing demo payment…',
   CONFIRMED: 'Confirmed',
   CANCELLED: 'Cancelled',
+  PAYMENT_FAILED: 'Payment failed',
 }
 
 function amount(stay: Pick<Booking, 'currency' | 'totalGrosz'>) {
