@@ -73,9 +73,9 @@ public class StagingAccountsPostgisTest extends AbstractTransactionalTestNGSprin
         UUID booking = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO reservation_holds (quote_id, renter, unit_id, check_in, check_out, currency,
-                    nightly_rate_grosz, expires_at, booking_status, payment_accepted_at)
+                    nightly_rate_grosz, expires_at, booking_status, payment_accepted_at, checkout_mode)
                 VALUES (?, 'renter-carol', ?, current_date + 7, current_date + 9, 'PLN',
-                    25000, now(), 'CONFIRMED', now())
+                    25000, now(), 'CONFIRMED', now(), 'DEMO')
                 """).params(booking, listing).update();
         jdbc.sql("""
                 INSERT INTO unit_calendar (id, unit_id, check_in, check_out, hold_id)

@@ -152,8 +152,8 @@ public class BookingCancellationPostgisTest extends AbstractTransactionalTestNGS
         UUID completedId = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO reservation_holds (quote_id, renter, unit_id, check_in, check_out, currency,
-                    nightly_rate_grosz, expires_at, booking_status, payment_accepted_at)
-                VALUES (?, ?, ?, ?, ?, 'PLN', 25000, now(), 'CONFIRMED', now())
+                    nightly_rate_grosz, expires_at, booking_status, payment_accepted_at, checkout_mode)
+                VALUES (?, ?, ?, ?, ?, 'PLN', 25000, now(), 'CONFIRMED', now(), 'DEMO')
                 """).params(completedId, RENTER, listingId, today.minusDays(2), today).update();
         jdbc.sql("""
                 INSERT INTO unit_calendar (id, unit_id, check_in, check_out, hold_id)

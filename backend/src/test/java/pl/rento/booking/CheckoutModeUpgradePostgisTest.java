@@ -1,6 +1,7 @@
 package pl.rento.booking;
 
 import java.sql.SQLException;
+import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
@@ -39,7 +40,7 @@ public class CheckoutModeUpgradePostgisTest extends AbstractTestNGSpringContextT
                     var held = addBooking(db, listing, "held-renter", "HELD", 12);
                     var cancelled = addBooking(db, listing, "cancelled-renter", "CANCELLED", 17);
                     db.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(cancelled).update();
-                    var ids = java.util.List.of(confirmed, pending, held, cancelled);
+                    var ids = List.of(confirmed, pending, held, cancelled);
                     var before = ids.stream().map(id -> bookingSnapshot(db, id)).toList();
                     UUID photo = UUID.randomUUID();
                     byte[] bytes = {1, 2, 3};
@@ -54,6 +55,13 @@ public class CheckoutModeUpgradePostgisTest extends AbstractTestNGSpringContextT
                     assertThat(ids.stream().map(id -> bookingSnapshot(db, id)).toList()).isEqualTo(before);
                     assertThat(db.sql("SELECT checkout_mode FROM reservation_holds")
                             .query(String.class).list()).containsOnly("DEMO").hasSize(4);
+                    var latest = flywayAt(schema, "23");
+                    assertThat(latest.migrate().migrationsExecuted).isEqualTo(5);
+                    assertThat(ids.stream().map(id -> bookingSnapshot(db, id)).toList()).isEqualTo(before);
+                    assertThat(db.sql("""
+                            SELECT column_default IS NULL FROM information_schema.columns
+                            WHERE table_schema = ? AND table_name = 'reservation_holds' AND column_name = 'checkout_mode'
+                            """).param(schema).query(Boolean.class).single()).isTrue();
                     assertThat(db.sql("SELECT image_bytes FROM listing_photos WHERE listing_id = ? AND id = ?")
                             .params(listing, photo).query((row, index) -> row.getBytes(1)).single())
                             .containsExactly(bytes);

@@ -43,9 +43,9 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
         UUID hold = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO reservation_holds (quote_id, renter, unit_id, check_in, check_out, currency,
-                    nightly_rate_grosz, expires_at)
+                    nightly_rate_grosz, expires_at, checkout_mode)
                 VALUES (?, 'test-renter', ?, current_date + 7, current_date + 9, 'PLN',
-                    25000, statement_timestamp() + interval '10 minutes')
+                    25000, statement_timestamp() + interval '10 minutes', 'DEMO')
                 """).params(hold, listingId).update();
         jdbc.sql("""
                 INSERT INTO unit_calendar (id, unit_id, check_in, check_out, hold_id)
