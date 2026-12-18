@@ -6,6 +6,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
@@ -46,6 +47,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
     @Autowired BookingService bookings;
     @Autowired FakePaymentProvider provider;
     @Autowired MockMvc mvc;
+    @Autowired PrometheusMeterRegistry metrics;
 
     private UUID listing;
     private UUID booking;
@@ -198,6 +200,26 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURED);
         assertThat(jdbc.sql("SELECT count(*) FROM payment_events WHERE provider_intent_id = ?")
                 .param(booking.toString()).query(Integer.class).single()).isEqualTo(2);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void stalledProviderWorkIsVisibleUntilReconciled() {
+        attempts.start(() -> "first", booking);
+        runNext();
+        var oldest = metrics.get("rento.provider.work.oldest").gauge();
+        var outstanding = metrics.get("rento.provider.work.outstanding").gauge();
+        assertThat(oldest.value()).isZero();
+        assertThat(outstanding.value()).isEqualTo(1);
+        provider.setState(booking.toString(), PaymentProvider.State.AUTHORIZED);
+        runNext();
+        jdbc.sql("""
+                UPDATE payment_operations SET created_at = clock_timestamp() - interval '90 seconds'
+                WHERE booking_id = ? AND kind = 'CAPTURE'
+                """).param(booking).update();
+        assertThat(oldest.value()).isGreaterThanOrEqualTo(90);
+        runNext();
+        assertThat(oldest.value()).isZero();
+        assertThat(outstanding.value()).isZero();
     }
 
     private PaymentAttempts.Status readStatus() {

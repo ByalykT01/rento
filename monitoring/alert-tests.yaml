@@ -57,3 +57,32 @@ tests:
       - eval_time: 90s
         alertname: RentoPaymentConfirmationStalled
         exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'rento_provider_work_oldest_seconds{job="rento",instance="app"}'
+        values: '0 20 55 65 80 0 0'
+      - series: 'rento_provider_work_review{job="rento",instance="app"}'
+        values: '0 0 0 1 1 0 0'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: RentoProviderPaymentStalled
+        exp_alerts:
+          - exp_labels:
+              instance: app
+              job: rento
+            exp_annotations:
+              summary: A provider payment operation has waited over 60 seconds for processing.
+      - eval_time: 45s
+        alertname: RentoProviderPaymentReview
+        exp_alerts:
+          - exp_labels:
+              instance: app
+              job: rento
+            exp_annotations:
+              summary: A provider payment operation requires manual reconciliation.
+      - eval_time: 90s
+        alertname: RentoProviderPaymentStalled
+        exp_alerts: []
+      - eval_time: 90s
+        alertname: RentoProviderPaymentReview
+        exp_alerts: []

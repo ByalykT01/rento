@@ -9,6 +9,14 @@ groups:
         expr: rento_payment_pending_missing_timestamps > 0
         annotations:
           summary: A pending demo payment has no acceptance timestamp.
+      - alert: RentoProviderPaymentStalled
+        expr: rento_provider_work_oldest_seconds > 60
+        annotations:
+          summary: A provider payment operation has waited over 60 seconds for processing.
+      - alert: RentoProviderPaymentReview
+        expr: rento_provider_work_review > 0
+        annotations:
+          summary: A provider payment operation requires manual reconciliation.
       - alert: RentoMetricsUnreachable
         expr: up{job="rento"} == 0
         for: 30s
