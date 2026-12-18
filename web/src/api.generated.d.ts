@@ -249,6 +249,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/renter/bookings/{id}/payment-attempt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /** Read the renter's existing payment attempt */
+        get: operations["getPaymentAttempt"];
+        /**
+         * Start or resume checkout for a provider hold
+         * @description The server determines the amount from the held quote. An owned replay returns the existing attempt even after hold expiry. A terminal attempt needs a fresh quote.
+         */
+        put: operations["startPaymentAttempt"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/renter/bookings/{id}/location": {
         parameters: {
             query?: never;
@@ -660,6 +683,7 @@ export interface components {
             currency: "PLN";
             /** @description Accepted stay total in grosz. */
             totalGrosz: number;
+            checkoutMode: components["schemas"]["CheckoutMode"];
         };
         Status: {
             /** @constant */
@@ -795,8 +819,35 @@ export interface components {
         };
         /** @enum {unknown} */
         CheckoutMode: "DEMO" | "PROVIDER";
+        /**
+         * @example {
+         *       "bookingId": "8b41f27c-4c00-44c1-8c11-176cbdaaeace",
+         *       "currency": "PLN",
+         *       "totalGrosz": 50000,
+         *       "status": "CAPTURE_PENDING"
+         *     }
+         */
+        PaymentAttempt: {
+            /** Format: uuid */
+            bookingId: string;
+            /** @constant */
+            currency: "PLN";
+            totalGrosz: number;
+            /** @enum {unknown} */
+            status: "CREATING" | "AWAITING_AUTHORIZATION" | "CAPTURE_PENDING" | "CAPTURED" | "FAILED" | "EXPIRED";
+        };
     };
     responses: {
+        /** @description The current durable checkout state. */
+        PaymentAttempt: {
+            headers: {
+                "Cache-Control"?: "no-store";
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["PaymentAttempt"];
+            };
+        };
         /** @description A processed JPEG */
         PhotoImage: {
             headers: {
@@ -1365,6 +1416,64 @@ export interface operations {
                 };
             };
             /** @description Booking inventory could not be verified. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPaymentAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PaymentAttempt"];
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+        };
+    };
+    startPaymentAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PaymentAttempt"];
+            /** @description A durable payment attempt was created. */
+            201: {
+                headers: {
+                    Location?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAttempt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            410: components["responses"]["Error410"];
+            /** @description The provider or booking inventory could not be verified. */
             503: {
                 headers: {
                     [name: string]: unknown;

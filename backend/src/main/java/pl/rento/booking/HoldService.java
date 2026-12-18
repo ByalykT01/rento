@@ -28,15 +28,17 @@ class HoldService {
     private final JdbcClient jdbc;
     private final StayPricing pricing;
     private final StayQuotes quotes;
+    private final CheckoutMode checkoutMode;
 
-    HoldService(JdbcClient jdbc, StayPricing pricing, StayQuotes quotes) {
+    HoldService(JdbcClient jdbc, StayPricing pricing, StayQuotes quotes, Optional<PaymentProvider> provider) {
         this.jdbc = jdbc;
         this.pricing = pricing;
         this.quotes = quotes;
+        this.checkoutMode = provider.isPresent() ? CheckoutMode.PROVIDER : CheckoutMode.DEMO;
     }
 
     private static final String SELECT_HOLD = """
-            SELECT quote_id, unit_id, check_in, check_out, expires_at, currency,
+            SELECT quote_id, unit_id, check_in, check_out, expires_at, currency, checkout_mode,
                    nightly_rate_grosz::bigint * (check_out - check_in) AS total_grosz
             FROM reservation_holds WHERE renter = ? AND booking_status = 'HELD' AND expires_at > statement_timestamp()
               AND check_in >= (statement_timestamp() AT TIME ZONE 'Europe/Warsaw')::date
@@ -77,11 +79,11 @@ class HoldService {
                 INSERT INTO reservation_holds
                     (quote_id, renter, unit_id, check_in, check_out, currency, nightly_rate_grosz, expires_at, checkout_mode)
                 SELECT id, ?, unit_id, check_in, check_out, currency, nightly_rate_grosz,
-                       statement_timestamp() + interval '10 minutes', 'DEMO'
+                       statement_timestamp() + interval '10 minutes', ?
                 FROM stay_quotes WHERE id = ? AND expires_at > statement_timestamp()
                   AND check_in >= (statement_timestamp() AT TIME ZONE 'Europe/Warsaw')::date
                 ON CONFLICT (quote_id) DO NOTHING
-                """).params(username, quoteId).update();
+                """).params(username, checkoutMode.name(), quoteId).update();
         if (saved == 0) throw expired();
         int blocked = jdbc.sql("""
                 INSERT INTO unit_calendar (id, unit_id, check_in, check_out, hold_id)
@@ -100,5 +102,5 @@ class HoldService {
     }
 
     record Hold(UUID quoteId, UUID unitId, LocalDate checkIn, LocalDate checkOut, OffsetDateTime expiresAt,
-                String currency, long totalGrosz) {}
+                String currency, long totalGrosz, CheckoutMode checkoutMode) {}
 }
