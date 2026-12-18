@@ -184,6 +184,8 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         var snapshot = provider.create(old.operationKey(), booking, "PLN", 50000);
         jdbc.sql("UPDATE payment_operations SET lease_until = clock_timestamp() WHERE booking_id = ?")
                 .param(booking).update();
+        work.resolve(old, snapshot);
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CREATING);
         var replacement = work.claim(provider).orElseThrow();
         work.resolve(old, snapshot);
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CREATING);
@@ -301,6 +303,35 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CREATING);
         assertThat(provider.intentCount()).isEqualTo(initial + 1);
         assertThat(metrics.get("rento.provider.work.review").gauge().value()).isEqualTo(1);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void notificationDuringAnInFlightCheckSurvivesItsStaleResponse() {
+        attempts.start(() -> "first", booking);
+        runNext();
+        var claim = work.claim(provider).orElseThrow();
+        var waiting = provider.retrieve(claim.providerIntentId());
+        provider.setState(claim.providerIntentId(), PaymentProvider.State.AUTHORIZED);
+        notifications.receive(provider.name(), provider.account(), "approved-" + booking, claim.providerIntentId());
+        work.resolve(claim, waiting);
+        runNext();
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURE_PENDING);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void recoveredCreateAcceptsKnownAuthorizationBeforeTheHoldDeadline() {
+        attempts.start(() -> "first", booking);
+        provider.loseCreateResponse();
+        runNext();
+        provider.setState(provider.intentId(booking), PaymentProvider.State.AUTHORIZED);
+        dueNow();
+        runNext();
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURE_PENDING);
+        expireHold();
+        jdbc.sql("UPDATE listings SET status = 'DRAFT' WHERE id = ?").param(listing).update();
+        quotes.removeExpired();
+        runNext();
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURED);
     }
 
     private PaymentAttempts.Status readStatus() {

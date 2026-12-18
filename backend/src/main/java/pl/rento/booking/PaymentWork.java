@@ -29,13 +29,14 @@ class PaymentWork {
                     SELECT o.booking_id, o.kind
                     FROM payment_operations o JOIN payment_attempts p USING (booking_id)
                     WHERE o.completed_at IS NULL AND o.review_reason IS NULL
-                      AND o.next_run_at <= clock_timestamp()
-                      AND (o.lease_until IS NULL OR o.lease_until <= clock_timestamp())
+                      AND coalesce(o.lease_until, o.next_run_at) <= statement_timestamp()
                       AND p.provider = ? AND p.provider_account = ?
-                    ORDER BY o.next_run_at, o.booking_id, o.kind
+                    ORDER BY coalesce(o.lease_until, o.next_run_at), o.booking_id, o.kind
                     LIMIT 1 FOR UPDATE OF o SKIP LOCKED
                 )
                 UPDATE payment_operations o SET claim_token = ?, lease_until = clock_timestamp() + interval '30 seconds',
+                    -- While leased, next_run_at records any notification arriving during the call.
+                    next_run_at = clock_timestamp() + interval '30 seconds',
                     first_claimed_at = coalesce(o.first_claimed_at, clock_timestamp()), claim_count = o.claim_count + 1
                 FROM due, payment_attempts p
                 WHERE o.booking_id = due.booking_id AND o.kind = due.kind AND p.booking_id = o.booking_id
@@ -57,12 +58,18 @@ class PaymentWork {
                 """).param(id).query(Hold.class).single();
         String intent = jdbc.sql("SELECT coalesce(provider_intent_id, '') FROM payment_attempts WHERE booking_id = ? FOR UPDATE")
                 .param(id).query(String.class).single();
-        boolean current = jdbc.sql("""
-                SELECT claim_token = ? AND lease_until > clock_timestamp()
-                       AND completed_at IS NULL AND review_reason IS NULL
-                FROM payment_operations WHERE booking_id = ? AND kind = ? FOR UPDATE
-                """).params(claim.claimToken(), id, claim.kind().name()).query(Boolean.class).optional().orElse(false);
-        if (!current) return;
+        var lease = jdbc.sql("""
+                SELECT lease_until FROM payment_operations
+                WHERE booking_id = ? AND kind = ? AND claim_token = ?
+                  AND completed_at IS NULL AND review_reason IS NULL FOR UPDATE
+                """).params(id, claim.kind().name(), claim.claimToken()).query(OffsetDateTime.class).optional();
+        if (lease.isEmpty()) return;
+
+        boolean calendar = jdbc.sql("SELECT EXISTS (SELECT 1 FROM unit_calendar WHERE hold_id = ?)")
+                .param(id).query(Boolean.class).single();
+        // Evaluate both deadlines after any lock wait, including the operation lock.
+        var now = jdbc.sql("SELECT clock_timestamp()").query(OffsetDateTime.class).single();
+        if (!lease.get().isAfter(now)) return;
 
         if (hold.checkoutMode() != CheckoutMode.PROVIDER || !claim.matches(snapshot)
                 || (!intent.isEmpty() && !intent.equals(snapshot.intentId()))) {
@@ -70,27 +77,15 @@ class PaymentWork {
             return;
         }
 
-        boolean calendar = jdbc.sql("SELECT EXISTS (SELECT 1 FROM unit_calendar WHERE hold_id = ?)")
-                .param(id).query(Boolean.class).single();
-        var now = jdbc.sql("SELECT clock_timestamp()").query(OffsetDateTime.class).single();
         boolean eligible = hold.bookingStatus().equals("HELD") && calendar && "PUBLISHED".equals(publication)
                 && hold.expiresAt().isAfter(now) && !hold.checkIn().isBefore(StayAdmission.propertyDay(now.toInstant()));
 
-        if (claim.kind() == Kind.CREATE) {
-            jdbc.sql("UPDATE payment_attempts SET provider_intent_id = ? WHERE booking_id = ?")
-                    .params(snapshot.intentId(), id).update();
-            if (snapshot.state() == PaymentProvider.State.CAPTURED) {
-                review(claim, "Unexpected capture during intent creation");
-                return;
-            }
-            setStatus(id, PaymentAttempts.Status.AWAITING_AUTHORIZATION);
-            complete(claim);
-            enqueue(id, Kind.CHECK);
-            return;
-        }
-
         switch (claim.kind()) {
-            case CHECK -> {
+            case CREATE, CHECK -> {
+                if (claim.kind() == Kind.CREATE) {
+                    jdbc.sql("UPDATE payment_attempts SET provider_intent_id = ? WHERE booking_id = ?")
+                            .params(snapshot.intentId(), id).update();
+                }
                 if (!"HELD".equals(hold.bookingStatus())) {
                     review(claim, "Authorization work has no unpaid hold");
                 } else {
@@ -99,7 +94,6 @@ class PaymentWork {
             }
             case CAPTURE -> resolveCapture(claim, snapshot.state(), hold.bookingStatus(), calendar);
             case VOID -> resolveVoid(claim, snapshot.state(), hold.bookingStatus());
-            case CREATE -> throw new IllegalStateException("Create operation already handled");
         }
     }
 
@@ -120,6 +114,10 @@ class PaymentWork {
                     setStatus(id, PaymentAttempts.Status.CAPTURE_PENDING);
                     complete(claim);
                     enqueue(id, Kind.CAPTURE);
+                } else if (claim.kind() == Kind.CREATE) {
+                    setStatus(id, PaymentAttempts.Status.AWAITING_AUTHORIZATION);
+                    complete(claim);
+                    enqueue(id, Kind.CHECK);
                 } else {
                     retry(claim);
                 }
@@ -205,7 +203,7 @@ class PaymentWork {
     void retry(Claim claim) {
         jdbc.sql("""
                 UPDATE payment_operations SET claim_token = NULL, lease_until = NULL,
-                    next_run_at = clock_timestamp() + make_interval(secs => least(30, claim_count))
+                    next_run_at = least(next_run_at, clock_timestamp() + make_interval(secs => least(30, claim_count)))
                 WHERE booking_id = ? AND kind = ? AND claim_token = ? AND lease_until > clock_timestamp()
                 """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
     }
