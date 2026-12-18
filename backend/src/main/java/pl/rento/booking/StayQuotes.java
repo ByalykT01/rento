@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import pl.rento.inventory.StayDates;
 import pl.rento.inventory.StayAdmission;
@@ -51,14 +52,23 @@ class StayQuotes {
     }
 
     @Scheduled(fixedDelay = 60_000)
-    void removeExpired() {
+    @Transactional
+    public void removeExpired() {
+        jdbc.sql("""
+                WITH elapsed AS (
+                    SELECT quote_id FROM reservation_holds WHERE booking_status = 'HELD'
+                      AND expires_at <= transaction_timestamp() ORDER BY quote_id FOR UPDATE
+                )
+                DELETE FROM unit_calendar c USING elapsed WHERE c.hold_id = elapsed.quote_id
+                """).update();
         // Keep a consumed quote ID until both its quote and its hold have expired.
         jdbc.sql("""
-                DELETE FROM reservation_holds h WHERE booking_status = 'HELD' AND expires_at <= statement_timestamp()
+                DELETE FROM reservation_holds h WHERE booking_status = 'HELD' AND expires_at <= transaction_timestamp()
+                  AND NOT EXISTS (SELECT 1 FROM payment_attempts p WHERE p.booking_id = h.quote_id)
                   AND NOT EXISTS (SELECT 1 FROM stay_quotes q WHERE q.id = h.quote_id
-                                  AND q.expires_at > statement_timestamp())
+                                  AND q.expires_at > transaction_timestamp())
                 """).update();
-        jdbc.sql("DELETE FROM stay_quotes WHERE expires_at <= statement_timestamp()").update();
+        jdbc.sql("DELETE FROM stay_quotes WHERE expires_at <= transaction_timestamp()").update();
     }
 
     private record StoredQuote(UUID id, UUID unitId, LocalDate checkIn, LocalDate checkOut,

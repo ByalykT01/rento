@@ -6,7 +6,7 @@ public final class ListingAvailability {
     public static final String RELEASE_EXPIRED = """
             WITH elapsed AS (
                 SELECT quote_id FROM reservation_holds WHERE unit_id = ? AND booking_status = 'HELD'
-                  AND expires_at <= statement_timestamp() FOR UPDATE
+                  AND expires_at <= statement_timestamp() ORDER BY quote_id FOR UPDATE
             )
             DELETE FROM unit_calendar c USING elapsed WHERE c.hold_id = elapsed.quote_id
             """;
