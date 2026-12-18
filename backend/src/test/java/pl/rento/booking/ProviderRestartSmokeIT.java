@@ -1,0 +1,224 @@
+package pl.rento.booking;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+import com.codeborne.selenide.SelenideConfig;
+import com.codeborne.selenide.SelenideDriver;
+import com.networknt.schema.InputFormat;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
+import io.restassured.filter.cookie.CookieFilter;
+import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.testng.annotations.Test;
+import pl.rento.inventory.StayAdmission;
+import pl.rento.testing.ListingFixture;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+
+import static com.codeborne.selenide.Condition.exactText;
+import static com.codeborne.selenide.Condition.text;
+import static io.restassured.RestAssured.given;
+import static io.restassured.http.ContentType.JSON;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+public class ProviderRestartSmokeIT {
+    private static final String ATTEMPT = "/api/renter/bookings/{id}/payment-attempt";
+    private static final String PASSWORD = "restart-test-password";
+    private static final String RENTER = "renter-first";
+    private static final String OWNER = "test-owner";
+    private static final String OTHER = "renter-second";
+    private static final Duration WAIT = Duration.ofSeconds(30);
+
+    @Test(groups = "smoke")
+    public void capturedPaymentSurvivesProcessDeathAndBrowserRefresh() throws Exception {
+        String schema = "provider_restart_" + UUID.randomUUID().toString().replace("-", "");
+        String dbUrl = System.getenv("RENTO_TEST_DB_URL");
+        assertThat(dbUrl).isNotBlank();
+        String scopedUrl = dbUrl + (dbUrl.contains("?") ? "&" : "?") + "currentSchema=" + schema + ",public";
+        var jdbc = database(scopedUrl);
+        var roster = Files.createTempFile("rento-provider-test-accounts-", ".txt");
+        String hash = new BCryptPasswordEncoder().encode(PASSWORD);
+        Files.writeString(roster, "OWNER " + OWNER + " {bcrypt}" + hash + "\nRENTER " + RENTER
+                + " {bcrypt}" + hash + "\nRENTER " + OTHER + " {bcrypt}" + hash + "\n");
+        Path web = Path.of(System.getProperty("rento.provider.smoke.web", "../web/dist")).toAbsolutePath();
+        assertThat(web.resolve("index.html")).exists();
+        try (var provider = new FakePaymentServer()) {
+            UUID booking;
+            String competing;
+            UUID listing;
+            String from = StayAdmission.today().plusDays(7).toString();
+            String until = StayAdmission.today().plusDays(9).toString();
+            Map<String, String> dates = Map.of("checkIn", from, "checkOut", until);
+
+            try (var app = start(scopedUrl, schema, roster, web, provider.url(), "before")) {
+                listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
+                jdbc.sql("""
+                        UPDATE listings SET private_address = 'Fictional 9, Warsaw',
+                            exact_location = ST_SetSRID(ST_MakePoint(21.013, 52.249), 4326) WHERE id = ?
+                        """).param(listing).update();
+                booking = UUID.fromString(quote(app.url(), listing, dates));
+                competing = quote(app.url(), listing, dates);
+                var renter = signIn(app.url(), RENTER, "renter");
+                renter.request().put("/api/renter/holds/{id}", booking).then().statusCode(200);
+                var browser = browser(app.url());
+                try {
+                    signIn(browser);
+                    browser.$$("button").findBy(exactText("Start checkout")).click();
+                    await().atMost(WAIT).until(() -> provider.ledger.retrieve(booking.toString()) != null);
+                    provider.ledger.setState(booking.toString(), PaymentProvider.State.AUTHORIZED);
+                    assertThat(provider.awaitCapture()).isTrue();
+                    browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
+                            .shouldHave(text("Payment pending"));
+                    assertContract(renter.request().get(ATTEMPT, booking), "CAPTURE_PENDING");
+                    assertThat(provider.ledger.captureCount()).isEqualTo(1);
+                    app.kill();
+                } finally {
+                    browser.close();
+                }
+            }
+
+            provider.releaseCaptureResponse();
+            provider.pauseReads();
+            jdbc.sql("UPDATE reservation_holds SET expires_at = clock_timestamp() - interval '1 minute' WHERE quote_id = ?")
+                    .param(booking).update();
+            jdbc.sql("""
+                    UPDATE payment_operations SET lease_until = clock_timestamp(), next_run_at = clock_timestamp()
+                    WHERE booking_id = ? AND kind = 'CAPTURE'
+                    """).param(booking).update();
+
+            try (var app = start(scopedUrl, schema, roster, web, provider.url(), "after")) {
+                var browser = browser(app.url());
+                try {
+                    signIn(browser);
+                    var card = browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"));
+                    card.shouldHave(text("Payment pending"));
+                    var other = signIn(app.url(), OTHER, "renter");
+                    other.request().put("/api/renter/holds/{id}", competing).then().statusCode(409);
+                    other.request().get(ATTEMPT, booking).then().statusCode(404);
+                    var owner = signIn(app.url(), OWNER, "owner");
+                    owner.request().contentType(JSON).body(dates)
+                            .post("/api/owner/listings/{id}/blocks", listing).then().statusCode(409);
+                    var renter = signIn(app.url(), RENTER, "renter");
+                    renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
+
+                    provider.resumeReads();
+                    card.shouldHave(text("Confirmed"));
+                    card.$$("button").findBy(exactText("Show address")).click();
+                    card.shouldHave(text("Fictional 9, Warsaw"));
+                    assertContract(renter.request().get(ATTEMPT, booking), "CAPTURED");
+                    assertThat(owner.request().get("/api/owner/listings/{id}/bookings", listing)
+                            .then().statusCode(200).extract().jsonPath().getList("$")).hasSize(1);
+                    assertThat(provider.ledger.captureCount()).isEqualTo(1);
+                    assertThat(jdbc.sql("SELECT hold_id FROM unit_calendar WHERE unit_id = ?")
+                            .param(listing).query(UUID.class).list()).containsExactly(booking);
+                } finally {
+                    browser.close();
+                }
+            }
+        } finally {
+            database(dbUrl).sql("DROP SCHEMA IF EXISTS " + schema + " CASCADE").update();
+            Files.deleteIfExists(roster);
+        }
+    }
+
+    private static JdbcClient database(String url) {
+        return JdbcClient.create(new DriverManagerDataSource(url,
+                System.getenv().getOrDefault("DB_USER", "rento"), System.getenv().getOrDefault("DB_PASSWORD", "rento")));
+    }
+
+    private static String quote(String base, UUID listing, Map<String, String> dates) {
+        return given().baseUri(base).contentType(JSON).body(dates).post("/api/listings/{id}/stay-quotes", listing)
+                .then().statusCode(201).extract().path("id");
+    }
+
+    private static Session signIn(String base, String user, String role) {
+        var cookies = new CookieFilter();
+        given().baseUri(base).filter(cookies).redirects().follow(false).csrf(base + "/login")
+                .formParam("username", user).formParam("password", PASSWORD).post("/login").then().statusCode(302);
+        var session = given().baseUri(base).filter(cookies).get("/api/" + role + "/session")
+                .then().statusCode(200).extract().jsonPath();
+        return new Session(base, cookies, session.getString("csrfHeader"), session.getString("csrfToken"));
+    }
+
+    private static void signIn(SelenideDriver browser) {
+        browser.open("/login");
+        browser.$("#username").setValue(RENTER);
+        browser.$("#password").setValue(PASSWORD);
+        browser.$("button[type=submit]").click();
+        browser.$("main").shouldHave(text("Signed in as " + RENTER));
+    }
+
+    private static SelenideDriver browser(String url) {
+        return new SelenideDriver(new SelenideConfig().baseUrl(url).browser("chrome").headless(true)
+                .browserSize("1440x1000").timeout(WAIT.toMillis()).reportsFolder("target/selenide"));
+    }
+
+    private static void assertContract(Response response, String state) {
+        response.then().statusCode(200).header("Cache-Control", "no-store").contentType(JSON);
+        var yaml = new YAMLMapper();
+        var contract = yaml.readTree(Path.of("..", "docs", "rento.openapi.yaml").toFile());
+        var schema = (ObjectNode) contract.at("/components/responses/PaymentAttempt/content/application~1json/schema").deepCopy();
+        schema.set("components", contract.required("components"));
+        var registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
+        assertThat(registry.getSchema(schema).validate(response.asString(), InputFormat.JSON)).isEmpty();
+        assertThat(response.jsonPath().getString("status")).isEqualTo(state);
+        assertThat(response.jsonPath().getLong("totalGrosz")).isEqualTo(50_000);
+    }
+
+    private static App start(String dbUrl, String schema, Path roster, Path web, String provider, String phase) throws IOException {
+        Path port = Files.createTempFile("rento-provider-port-", ".txt");
+        Path log = Path.of("target", "provider-restart-" + phase + ".log");
+        var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                PaymentTestApplication.class.getName(), "--spring.profiles.active=private-staging",
+                "--server.port=0", "--spring.datasource.url=" + dbUrl, "--spring.flyway.default-schema=" + schema,
+                "--spring.jpa.properties.hibernate.default_schema=" + schema,
+                "--RENTO_STAGING_ACCOUNTS_FILE=" + roster, "--spring.web.resources.static-locations=" + web.toUri(),
+                "--test.port-file=" + port, "--test.provider-url=" + provider,
+                "--rento.demo.capture.enabled=false");
+        for (String key : java.util.List.of("RENTO_OWNER_USERNAME", "RENTO_OWNER_PASSWORD", "RENTO_RENTER_USERNAME", "RENTO_RENTER_PASSWORD")) {
+            builder.environment().remove(key);
+        }
+        var process = builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try {
+            await().atMost(WAIT).until(() -> {
+                if (!process.isAlive()) throw new IllegalStateException("Test application exited. See " + log);
+                return Files.size(port) > 0;
+            });
+            return new App(process, "http://127.0.0.1:" + Files.readString(port), port);
+        } catch (RuntimeException failure) {
+            process.destroyForcibly();
+            Files.deleteIfExists(port);
+            throw failure;
+        }
+    }
+
+    private record Session(String base, CookieFilter cookies, String csrfHeader, String csrfToken) {
+        RequestSpecification request() {
+            return given().baseUri(base).filter(cookies).header(csrfHeader, csrfToken);
+        }
+    }
+
+    private record App(Process process, String url, Path port) implements AutoCloseable {
+        void kill() throws InterruptedException {
+            process.destroyForcibly();
+            assertThat(process.waitFor(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        @Override public void close() throws Exception {
+            if (process.isAlive()) kill();
+            Files.deleteIfExists(port);
+        }
+    }
+}

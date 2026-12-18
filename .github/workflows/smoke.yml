@@ -25,11 +25,14 @@ jobs:
         run: |
           cp .env.example .env
           docker compose up -d --build --wait --wait-timeout 90
+          mkdir -p backend/target/provider-web
+          docker compose cp app:/app/public/. backend/target/provider-web/
 
       - name: Run regression and smoke tests
         run: |
           chrome_binary=$(command -v google-chrome)
           JAVA_HOME="$JAVA_HOME_25_X64" mvn -B -ntp -f backend/pom.xml -Psmoke \
+            -Drento.provider.smoke.web=target/provider-web \
             -Dselenide.browserBinary="$chrome_binary" \
             -Dwebdriver.chrome.driver="$CHROMEWEBDRIVER/chromedriver" verify
 
@@ -46,6 +49,7 @@ jobs:
             backend/target/surefire-reports/
             backend/target/failsafe-reports/
             backend/target/selenide/
+            backend/target/provider-restart-*.log
 
       - name: Remove test stack
         if: always()
