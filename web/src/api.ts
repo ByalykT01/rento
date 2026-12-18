@@ -37,6 +37,10 @@ export const api = {
   bookings: (signal: AbortSignal) => http.get<Schema['Booking'][]>('/api/renter/bookings', { signal }),
   payBooking: (id: string, payment: Schema['DemoPayment'], session: Schema['Session']) =>
     http.put<Schema['Booking']>(booking(id), payment, csrf(session)),
+  paymentAttempt: (id: string, signal: AbortSignal) =>
+    http.get<Schema['PaymentAttempt']>(`${booking(id)}/payment-attempt`, { signal }),
+  startPaymentAttempt: (id: string, session: Schema['Session']) =>
+    http.put<Schema['PaymentAttempt']>(`${booking(id)}/payment-attempt`, undefined, csrf(session)),
   bookingLocation: (id: string, signal: AbortSignal) =>
     http.get<Schema['PrivateLocation']>(`${booking(id)}/location`, { signal }),
   cancelBooking: (id: string, session: Schema['Session']) =>

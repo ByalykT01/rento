@@ -1,6 +1,6 @@
 import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
@@ -11,7 +11,7 @@ type Booking = components['schemas']['Booking']
 type DemoPayment = components['schemas']['DemoPayment']
 
 const bookingLabels = {
-  CAPTURE_PENDING: 'Processing demo payment…',
+  CAPTURE_PENDING: 'Payment pending…',
   CONFIRMED: 'Confirmed',
   CANCELLED: 'Cancelled',
   PAYMENT_FAILED: 'Payment failed',
@@ -94,8 +94,10 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
           {hold.checkIn} to {hold.checkOut}
         </Link>
         {' · '}{amount(hold)}{' · Held until '}{new Date(hold.expiresAt).toLocaleTimeString()}{' '}
-        <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</Button>{' '}
-        <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</Button>
+        {hold.checkoutMode === 'DEMO' ? <>
+          <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</Button>{' '}
+          <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</Button>
+        </> : <ProviderCheckout hold={hold} session={session} />}
       </li>
     ))}</ul></section>}
     {checkout.isError && <Alert color="red">{checkout.error.message}</Alert>}
@@ -103,13 +105,72 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
     {cancellation.isError && <Alert color="red">{cancellation.error.message}</Alert>}
     {!!bookings.data?.length && <section aria-live="polite"><h2>Your bookings</h2><ul>{bookings.data.map(booking => (
       <li key={booking.id}>
-        {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {bookingLabels[booking.status]}
+        {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {booking.checkoutMode === 'DEMO' && booking.status === 'CAPTURE_PENDING'
+          ? 'Processing demo payment…' : bookingLabels[booking.status]}
         {booking.status === 'CONFIRMED' && <BookingLocation key={booking.id} id={booking.id} username={username} />}
         {booking.cancellable && <>{' '}<Button type="button" variant="subtle" color="red" disabled={cancellation.isPending}
           aria-label={`Cancel booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}`}
           onClick={() => cancelBooking(booking)}>Cancel booking</Button></>}
       </li>
     ))}</ul></section>}
+  </>
+}
+
+
+const attemptLabels: Record<components['schemas']['PaymentAttempt']['status'], string> = {
+  CREATING: 'Starting checkout…',
+  AWAITING_AUTHORIZATION: 'Awaiting payment authorization…',
+  CAPTURE_PENDING: 'Payment pending…',
+  CAPTURED: 'Payment complete',
+  FAILED: 'Payment failed. Request a fresh quote.',
+  EXPIRED: 'Payment expired. Request a fresh quote.',
+}
+
+function ProviderCheckout({ hold, session }: { hold: Hold, session: RenterSession }) {
+  const client = useQueryClient()
+  const key = ['payment-attempt', session.username, hold.quoteId]
+  const attempt = useQuery({
+    queryKey: key,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const response = await api.paymentAttempt(hold.quoteId, signal)
+      if (response.status === 404) return null
+      if (!isSuccess(response.status)) throw new Error('Could not check your payment.')
+      return response.data
+    },
+    refetchInterval: query => {
+      const status = query.state.data?.status
+      return !status || status === 'CREATING' || status === 'AWAITING_AUTHORIZATION' || status === 'CAPTURE_PENDING'
+        ? 1000 : false
+    },
+  })
+  const start = useMutation({
+    mutationFn: async () => {
+      const response = await api.startPaymentAttempt(hold.quoteId, session)
+      if (response.status === 410) throw new Error('Your hold expired. Request a fresh quote.')
+      if (response.status === 409) throw new Error('Checkout is no longer available for this hold.')
+      if (!isSuccess(response.status)) throw new Error('Could not start checkout. Check payment status before retrying.')
+      return response.data
+    },
+    onSuccess: data => client.setQueryData(key, data),
+    onSettled: () => client.invalidateQueries({ queryKey: key }),
+  })
+  const paymentStatus = attempt.data?.status
+  useEffect(() => {
+    if (paymentStatus === 'CAPTURE_PENDING' || paymentStatus === 'CAPTURED'
+        || paymentStatus === 'FAILED' || paymentStatus === 'EXPIRED') {
+      void client.invalidateQueries({ queryKey: ['active-holds', session.username] })
+      void client.invalidateQueries({ queryKey: ['bookings', session.username] })
+    }
+  }, [client, paymentStatus, session.username])
+
+  return <>
+    {attempt.isPending && <span role="status">Checking checkout…</span>}
+    {attempt.isError && <Alert color="red">Could not check payment status. <Button onClick={() => void attempt.refetch()}>Retry</Button></Alert>}
+    {!attempt.isError && attempt.data === null &&
+      <Button type="button" disabled={start.isPending} onClick={() => start.mutate()}>Start checkout</Button>}
+    {!attempt.isError && paymentStatus && <span role="status">{attemptLabels[paymentStatus]}</span>}
+    {start.isError && <Alert color="red">{start.error.message}</Alert>}
   </>
 }
 
