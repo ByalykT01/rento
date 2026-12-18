@@ -286,6 +286,23 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURED);
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void uncertainCreationIsNotRetriedAfterProviderIdempotencyExpires() {
+        int initial = provider.intentCount();
+        attempts.start(() -> "first", booking);
+        provider.loseCreateResponse();
+        runNext();
+        jdbc.sql("""
+                UPDATE payment_operations SET first_claimed_at = clock_timestamp() - interval '2 hours'
+                WHERE booking_id = ?
+                """).param(booking).update();
+        dueNow();
+        runNext();
+        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CREATING);
+        assertThat(provider.intentCount()).isEqualTo(initial + 1);
+        assertThat(metrics.get("rento.provider.work.review").gauge().value()).isEqualTo(1);
+    }
+
     private PaymentAttempts.Status readStatus() {
         return attempts.find(() -> "first", booking).orElseThrow().status();
     }

@@ -1,5 +1,6 @@
 package pl.rento.booking;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -39,7 +40,7 @@ class PaymentWork {
                 FROM due, payment_attempts p
                 WHERE o.booking_id = due.booking_id AND o.kind = due.kind AND p.booking_id = o.booking_id
                 RETURNING o.booking_id, o.kind, o.claim_token, o.first_claimed_at,
-                    clock_timestamp() AS checked_at, p.provider_account, p.provider_intent_id, p.currency, p.total_grosz
+                    p.provider_account, p.provider_intent_id, p.currency, p.total_grosz
                 """).params(provider.name(), provider.account(), UUID.randomUUID()).query(Claim.class).optional();
     }
 
@@ -76,14 +77,13 @@ class PaymentWork {
                 && hold.expiresAt().isAfter(now) && !hold.checkIn().isBefore(StayAdmission.propertyDay(now.toInstant()));
 
         if (claim.kind() == Kind.CREATE) {
+            jdbc.sql("UPDATE payment_attempts SET provider_intent_id = ? WHERE booking_id = ?")
+                    .params(snapshot.intentId(), id).update();
             if (snapshot.state() == PaymentProvider.State.CAPTURED) {
                 review(claim, "Unexpected capture during intent creation");
                 return;
             }
-            jdbc.sql("""
-                    UPDATE payment_attempts SET provider_intent_id = ?, status = 'AWAITING_AUTHORIZATION'
-                    WHERE booking_id = ?
-                    """).params(snapshot.intentId(), id).update();
+            setStatus(id, PaymentAttempts.Status.AWAITING_AUTHORIZATION);
             complete(claim);
             enqueue(id, Kind.CHECK);
             return;
@@ -184,6 +184,11 @@ class PaymentWork {
                 """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
     }
 
+    boolean withinRetryWindow(Claim claim, Duration safeWindow) {
+        return jdbc.sql("SELECT clock_timestamp() < ?")
+                .param(claim.firstClaimedAt().plus(safeWindow)).query(Boolean.class).single();
+    }
+
     boolean captureAllowed(Claim claim) {
         return jdbc.sql("""
                 SELECT EXISTS (
@@ -215,7 +220,7 @@ class PaymentWork {
     enum Kind { CREATE, CHECK, CAPTURE, VOID }
 
     record Claim(UUID bookingId, Kind kind, UUID claimToken, OffsetDateTime firstClaimedAt,
-                 OffsetDateTime checkedAt, String providerAccount, String providerIntentId, String currency,
+                 String providerAccount, String providerIntentId, String currency,
                  long totalGrosz) {
         String operationKey() {
             return bookingId + ":" + kind;
