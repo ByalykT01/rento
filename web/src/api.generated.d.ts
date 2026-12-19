@@ -249,6 +249,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/payments/payu/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive an authenticated PayU order notification
+         * @description Requires a valid OpenPayu-Signature over the raw body.
+         */
+        post: operations["receivePayuNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/renter/bookings/{id}/payment-attempt": {
         parameters: {
             query?: never;
@@ -1429,6 +1449,40 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    receivePayuNotification: {
+        parameters: {
+            query?: never;
+            header: {
+                "OpenPayu-Signature": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    order: {
+                        orderId: string;
+                        extOrderId: string;
+                        merchantPosId: string;
+                        status: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Notification accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error400"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
         };
     };
     getPaymentAttempt: {

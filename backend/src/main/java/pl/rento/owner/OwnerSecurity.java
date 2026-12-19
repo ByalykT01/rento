@@ -43,7 +43,7 @@ class OwnerSecurity {
                         "/api/listings/{id}/stay-estimate", "/api/listings/{id}/photos/{photoId}",
                         "/api/stay-quotes/{id}",
                         "/api/overview/{z}/{x}/{y}.mvt").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/listings/{id}/stay-quotes").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/listings/{id}/stay-quotes", "/api/payments/payu/notifications").permitAll()
                 .requestMatchers("/api/**").denyAll()
                 .anyRequest().permitAll());
         var paths = PathPatternRequestMatcher.withDefaults();
@@ -72,7 +72,8 @@ class OwnerSecurity {
         http.requestCache(cache -> cache.disable());
         // Quote requests are anonymous and consume JSON. They use no authority from the owner's session.
         http.csrf(csrf -> csrf.ignoringRequestMatchers(
-                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/listings/{id}/stay-quotes")));
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/listings/{id}/stay-quotes"),
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/payments/payu/notifications")));
         if (ownerEnabled || renterEnabled) {
             var ownerHome = new SimpleUrlAuthenticationSuccessHandler("/owner");
             var renterHome = new SimpleUrlAuthenticationSuccessHandler("/");

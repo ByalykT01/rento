@@ -1,0 +1,319 @@
+package pl.rento.booking;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.testng.AbstractTestNGSpringContextTests;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+import pl.rento.inventory.StayAdmission;
+import pl.rento.inventory.StayDates;
+import pl.rento.testing.ListingFixture;
+import pl.rento.testing.PostgisIntegration;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@PostgisIntegration
+@TestPropertySource(properties = {
+        "rento.payu.enabled=true", "rento.provider.worker.enabled=false",
+        "RENTO_PAYU_MANUAL_COLLECTION_CONFIRMED=true",
+        "RENTO_PAYU_POS_ID=fixture-pos", "RENTO_PAYU_CLIENT_ID=fixture-client",
+        "RENTO_PAYU_CLIENT_SECRET=fixture-secret", "RENTO_PAYU_SECOND_KEY=fixture-key",
+        "RENTO_PAYU_RETURN_URL=http://localhost:8080/",
+        "RENTO_PAYU_NOTIFY_URL=https://example.test/api/payments/payu/notifications"
+})
+public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
+    private static final String ATTEMPT = "/api/renter/bookings/{id}/payment-attempt";
+    private static final String WEBHOOK = "/api/payments/payu/notifications";
+    private static final String ORDER_ID = "PAYU-order-1";
+    private static final String CHECKOUT = "https://secure.snd.payu.com/pay/fixture";
+    @Autowired JdbcClient jdbc;
+    @Autowired StayQuotes quotes;
+    @Autowired HoldService holds;
+    @Autowired PaymentWork work;
+    @Autowired MockMvc mvc;
+
+    private UUID listing;
+    private UUID booking;
+    private PayuFixture fixture;
+    private PaymentWorker worker;
+    private PayuPaymentProvider provider;
+
+    @BeforeMethod(alwaysRun = true)
+    public void setup() throws IOException {
+        listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
+        var dates = new StayDates(StayAdmission.today().plusDays(7), StayAdmission.today().plusDays(9));
+        booking = quotes.issue(listing, dates).id();
+        assertThat(holds.accept(() -> "test-renter", booking).checkoutMode()).isEqualTo(CheckoutMode.PROVIDER);
+        fixture = new PayuFixture();
+        provider = new PayuPaymentProvider(fixture.uri(), "fixture-pos", "fixture-client", "fixture-secret",
+                URI.create("http://localhost:8080/"), URI.create("https://example.test" + WEBHOOK));
+        worker = new PaymentWorker(work, List.of(provider));
+    }
+
+    @AfterMethod(alwaysRun = true)
+    public void cleanup() {
+        if (fixture != null) fixture.close();
+        jdbc.sql("DELETE FROM payment_events WHERE booking_id = ?").param(booking).update();
+        jdbc.sql("DELETE FROM payment_operations WHERE booking_id = ?").param(booking).update();
+        jdbc.sql("DELETE FROM payment_attempts WHERE booking_id = ?").param(booking).update();
+        jdbc.sql("DELETE FROM reservation_holds WHERE unit_id = ?").param(listing).update();
+        jdbc.sql("DELETE FROM stay_quotes WHERE unit_id = ?").param(listing).update();
+        jdbc.sql("DELETE FROM listing_units WHERE listing_id = ?").param(listing).update();
+        jdbc.sql("DELETE FROM listings WHERE id = ?").param(listing).update();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void hostedCheckoutConfirmsOnlyAfterVerifiedFullCapture() throws Exception {
+        startCheckout();
+        runNext();
+        assertThat(fixture.order.path("extOrderId").asString()).isEqualTo(booking + ":CREATE");
+        assertThat(fixture.order.path("totalAmount").asString()).isEqualTo("50000");
+        assertThat(fixture.order.path("customerIp").asString()).isEqualTo("127.0.0.1");
+        assertThat(fixture.order.at("/payMethods/payMethod/value").asString()).isEqualTo("c");
+        mvc.perform(get(ATTEMPT, booking).with(user("test-renter").roles("RENTER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.checkoutUrl").value(CHECKOUT));
+        mvc.perform(get(ATTEMPT, booking).with(user("other").roles("RENTER")))
+                .andExpect(status().isNotFound());
+
+        // A notification alone cannot authorize inventory or confirm a booking.
+        String body = fixture.notification("COMPLETED");
+        mvc.perform(post(WEBHOOK).contentType(APPLICATION_JSON).content(body)
+                        .header("OpenPayu-Signature", signature(body) + "0"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(WEBHOOK).contentType(APPLICATION_JSON).content(body.replace("COMPLETED", "PENDING"))
+                        .header("OpenPayu-Signature", signature(body)))
+                .andExpect(status().isForbidden());
+        String wrongAccount = body.replace("fixture-pos", "other-pos");
+        mvc.perform(post(WEBHOOK).contentType(APPLICATION_JSON).content(wrongAccount)
+                        .header("OpenPayu-Signature", signature(wrongAccount)))
+                .andExpect(status().isBadRequest());
+        notify(body);
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("AWAITING_AUTHORIZATION");
+
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        notify(fixture.notification(fixture.state));
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("CAPTURE_PENDING");
+        mvc.perform(get(ATTEMPT, booking).with(user("test-renter").roles("RENTER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.checkoutUrl").doesNotExist());
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("CAPTURED");
+        assertThat(fixture.captures).isEqualTo(1);
+        assertThat(fixture.tokenRequests).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT booking_status FROM reservation_holds WHERE quote_id = ?")
+                .param(booking).query(String.class).single()).isEqualTo("CONFIRMED");
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void lostCreationResponseRecoversOrderViaSignedNotification() throws Exception {
+        fixture.loseCreate = true;
+        startCheckout();
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("CREATING");
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        String notice = fixture.notification(fixture.state);
+        notify(notice);
+        notify(notice);
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("CAPTURE_PENDING");
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("CAPTURED");
+        assertThat(fixture.creates).isEqualTo(1);
+        assertThat(fixture.captures).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT count(*) FROM payment_events WHERE booking_id = ?")
+                .param(booking).query(Integer.class).single()).isEqualTo(1);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void duplicateUnpaidOrderWithoutCheckoutUrlIsVoided() throws Exception {
+        fixture.loseCreate = true;
+        startCheckout();
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("CREATING");
+        jdbc.sql("UPDATE payment_operations SET next_run_at = clock_timestamp() WHERE booking_id = ?")
+                .param(booking).update();
+        runNext();
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("EXPIRED");
+        assertThat(fixture.creates).isEqualTo(2);
+        assertThat(fixture.captures).isZero();
+        assertThat(fixture.cancels).isEqualTo(1);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void authorizationAfterExpiryIsCancelledWithoutCapture() throws Exception {
+        startCheckout();
+        runNext();
+        jdbc.sql("UPDATE reservation_holds SET expires_at = clock_timestamp() WHERE quote_id = ?").param(booking).update();
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        notify(fixture.notification(fixture.state));
+        runNext();
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("EXPIRED");
+        assertThat(fixture.captures).isZero();
+        assertThat(fixture.cancels).isEqualTo(1);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void lostCaptureResponseIsRecoveredByRetrievalWithoutAnotherCapture() throws Exception {
+        startCheckout();
+        runNext();
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        notify(fixture.notification(fixture.state));
+        runNext();
+        fixture.loseCapture = true;
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("CAPTURE_PENDING");
+        notify(fixture.notification("COMPLETED"));
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("CAPTURED");
+        assertThat(fixture.captures).isEqualTo(1);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void wrongCapturedAmountCannotConfirmBooking() throws Exception {
+        startCheckout();
+        runNext();
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        notify(fixture.notification(fixture.state));
+        runNext();
+        fixture.capturedAmount = "49999";
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("CAPTURE_PENDING");
+        assertThat(jdbc.sql("SELECT review_reason FROM payment_operations WHERE booking_id = ? AND kind = 'CAPTURE'")
+                .param(booking).query(String.class).single()).contains("mismatch");
+    }
+
+    private void startCheckout() throws Exception {
+        mvc.perform(put(ATTEMPT, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
+                .andExpect(status().isCreated());
+    }
+
+    private void notify(String body) throws Exception {
+        mvc.perform(post(WEBHOOK).contentType(APPLICATION_JSON).content(body)
+                .header("OpenPayu-Signature", signature(body))).andExpect(status().isOk());
+    }
+
+    private static String signature(String body) throws Exception {
+        String digest = HexFormat.of().formatHex(MessageDigest.getInstance("MD5")
+                .digest((body + "fixture-key").getBytes(StandardCharsets.UTF_8)));
+        return "sender=checkout;signature=" + digest + ";algorithm=MD5;content=DOCUMENT";
+    }
+
+    private void runNext() { assertThat(worker.processOne(provider)).isTrue(); }
+
+    private String paymentStatus() {
+        return jdbc.sql("SELECT status FROM payment_attempts WHERE booking_id = ?")
+                .param(booking).query(String.class).single();
+    }
+
+    private final class PayuFixture implements AutoCloseable {
+        private final HttpServer server;
+        private volatile String state = "PENDING";
+        private volatile JsonNode order;
+        private volatile boolean loseCreate;
+        private volatile boolean loseCapture;
+        private volatile String capturedAmount = "50000";
+        private volatile int creates;
+        private volatile int captures;
+        private volatile int cancels;
+        private volatile int tokenRequests;
+
+        PayuFixture() throws IOException {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/", this::handle);
+            server.start();
+        }
+
+        URI uri() { return URI.create("http://127.0.0.1:" + server.getAddress().getPort()); }
+
+        private void handle(HttpExchange exchange) throws IOException {
+            try (exchange) {
+                String path = exchange.getRequestURI().getPath();
+                String method = exchange.getRequestMethod();
+                if (path.equals("/pl/standard/user/oauth/authorize")) {
+                    tokenRequests++;
+                    respond(exchange, 200, "{\"access_token\":\"fixture-token\",\"expires_in\":3600}");
+                    return;
+                }
+                if (!"Bearer fixture-token".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                    respond(exchange, 401, "{}");
+                    return;
+                }
+                if (method.equals("POST") && path.equals("/api/v2_1/orders")) {
+                    creates++;
+                    if (order != null) {
+                        respond(exchange, 400, """
+                                {"status":{"statusCode":"ERROR_ORDER_NOT_UNIQUE"},"orderId":"%s","extOrderId":"%s:CREATE"}
+                                """.formatted(ORDER_ID, booking));
+                        return;
+                    }
+                    order = JsonMapper.shared().readTree(exchange.getRequestBody());
+                    if (loseCreate) {
+                        respond(exchange, 503, "{}");
+                        return;
+                    }
+                    exchange.getResponseHeaders().set("Location", CHECKOUT);
+                    respond(exchange, 302, """
+                            {"status":{"statusCode":"SUCCESS"},"orderId":"%s","redirectUri":"%s"}
+                            """.formatted(ORDER_ID, CHECKOUT));
+                } else if (method.equals("GET") && path.equals("/api/v2_1/orders/" + ORDER_ID)) {
+                    respond(exchange, 200, "{\"orders\":[" + orderDetails(state) + "]}");
+                } else if (method.equals("POST") && path.equals("/api/v2_1/orders/" + ORDER_ID + "/captures")) {
+                    captures++;
+                    state = "COMPLETED";
+                    respond(exchange, loseCapture ? 503 : 200, "{\"status\":{\"statusCode\":\"SUCCESS\"}}");
+                } else if (method.equals("DELETE") && path.equals("/api/v2_1/orders/" + ORDER_ID)) {
+                    cancels++;
+                    state = "CANCELED";
+                    respond(exchange, 200, "{\"status\":{\"statusCode\":\"SUCCESS\"}}");
+                } else {
+                    respond(exchange, 404, "{}");
+                }
+            }
+        }
+
+        String notification(String status) { return "{\"order\":" + orderDetails(status) + "}"; }
+
+        private String orderDetails(String status) {
+            return """
+                    {"orderId":"%s","extOrderId":"%s:CREATE","merchantPosId":"fixture-pos",
+                    "status":"%s","currencyCode":"PLN","totalAmount":"50000","capturedAmount":"%s"}
+                    """.formatted(ORDER_ID, booking, status, status.equals("COMPLETED") ? capturedAmount : "0");
+        }
+
+        private void respond(HttpExchange exchange, int status, String body) throws IOException {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
+        }
+
+        @Override public void close() { server.stop(0); }
+    }
+}

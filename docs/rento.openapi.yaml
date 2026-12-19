@@ -326,6 +326,38 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+  /api/payments/payu/notifications:
+    post:
+      operationId: receivePayuNotification
+      summary: Receive an authenticated PayU order notification
+      description: Requires a valid OpenPayu-Signature over the raw body.
+      security: []
+      parameters:
+        - name: OpenPayu-Signature
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order]
+              properties:
+                order:
+                  type: object
+                  required: [orderId, extOrderId, merchantPosId, status]
+                  properties:
+                    orderId: { type: string }
+                    extOrderId: { type: string }
+                    merchantPosId: { type: string }
+                    status: { type: string }
+      responses:
+        '200': { description: Notification accepted }
+        '400': { $ref: '#/components/responses/Error400' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
   /api/renter/bookings/{id}/payment-attempt:
     parameters:
       - $ref: '#/components/parameters/id'
