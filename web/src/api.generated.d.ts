@@ -835,6 +835,11 @@ export interface components {
             totalGrosz: number;
             /** @enum {unknown} */
             status: "CREATING" | "AWAITING_AUTHORIZATION" | "CAPTURE_PENDING" | "CAPTURED" | "FAILED" | "EXPIRED";
+            /**
+             * Format: uri
+             * @description Provider-hosted checkout URL while the hold can still be paid.
+             */
+            checkoutUrl?: string | null;
         };
     };
     responses: {

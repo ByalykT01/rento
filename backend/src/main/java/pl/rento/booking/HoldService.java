@@ -30,11 +30,11 @@ class HoldService {
     private final StayQuotes quotes;
     private final CheckoutMode checkoutMode;
 
-    HoldService(JdbcClient jdbc, StayPricing pricing, StayQuotes quotes, Optional<PaymentProvider> provider) {
+    HoldService(JdbcClient jdbc, StayPricing pricing, StayQuotes quotes, PaymentProviders providers) {
         this.jdbc = jdbc;
         this.pricing = pricing;
         this.quotes = quotes;
-        this.checkoutMode = provider.isPresent() ? CheckoutMode.PROVIDER : CheckoutMode.DEMO;
+        this.checkoutMode = providers.active().isPresent() ? CheckoutMode.PROVIDER : CheckoutMode.DEMO;
     }
 
     private static final String SELECT_HOLD = """

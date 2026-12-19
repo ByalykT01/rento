@@ -4,6 +4,8 @@ import java.net.URI;
 import java.security.Principal;
 import java.util.UUID;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -26,8 +28,8 @@ class PaymentAttemptController {
     }
 
     @PutMapping
-    ResponseEntity<PaymentAttempts.Attempt> start(Principal renter, @PathVariable UUID id) {
-        var started = attempts.start(renter, id);
+    ResponseEntity<PaymentAttempts.Attempt> start(Principal renter, @PathVariable UUID id, HttpServletRequest request) {
+        var started = attempts.start(renter, id, request.getRemoteAddr());
         var response = started.created()
                 ? ResponseEntity.created(URI.create("/api/renter/bookings/" + id + "/payment-attempt"))
                 : ResponseEntity.ok();

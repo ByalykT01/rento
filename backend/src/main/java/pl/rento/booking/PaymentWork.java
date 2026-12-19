@@ -3,6 +3,7 @@ package pl.rento.booking;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -41,12 +42,12 @@ class PaymentWork {
                 FROM due, payment_attempts p
                 WHERE o.booking_id = due.booking_id AND o.kind = due.kind AND p.booking_id = o.booking_id
                 RETURNING o.booking_id, o.kind, o.claim_token, o.first_claimed_at,
-                    p.provider_account, p.provider_intent_id, p.currency, p.total_grosz
+                    p.provider_account, p.provider_intent_id, p.currency, p.total_grosz, p.customer_ip, p.provider
                 """).params(provider.name(), provider.account(), UUID.randomUUID()).query(Claim.class).optional();
     }
 
     @Transactional
-    public void resolve(Claim claim, PaymentProvider.Snapshot snapshot) {
+    public void resolve(Claim claim, PaymentProvider.Snapshot snapshot, boolean hostedCheckout) {
         UUID id = claim.bookingId();
         String publication = jdbc.sql("""
                 SELECT l.status FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
@@ -83,13 +84,16 @@ class PaymentWork {
         switch (claim.kind()) {
             case CREATE, CHECK -> {
                 if (claim.kind() == Kind.CREATE) {
-                    jdbc.sql("UPDATE payment_attempts SET provider_intent_id = ? WHERE booking_id = ?")
-                            .params(snapshot.intentId(), id).update();
+                    jdbc.sql("UPDATE payment_attempts SET provider_intent_id = ?, checkout_url = ?, customer_ip = NULL WHERE booking_id = ?")
+                            .params(snapshot.intentId(), snapshot.checkoutUrl(), id).update();
                 }
                 if (!"HELD".equals(hold.bookingStatus())) {
                     review(claim, "Authorization work has no unpaid hold");
                 } else {
-                    checkAuthorization(claim, snapshot.state(), eligible, now);
+                    // An unpaid recovered order without its original hosted URL cannot be resumed.
+                    boolean canContinue = eligible && !(claim.kind() == Kind.CREATE && hostedCheckout
+                            && snapshot.state() == PaymentProvider.State.AWAITING_AUTHORIZATION && snapshot.checkoutUrl() == null);
+                    checkAuthorization(claim, snapshot.state(), canContinue, now);
                 }
             }
             case CAPTURE -> resolveCapture(claim, snapshot.state(), hold.bookingStatus(), calendar);
@@ -182,6 +186,13 @@ class PaymentWork {
                 """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
     }
 
+    List<String> notifiedIntents(Claim claim) {
+        return jdbc.sql("""
+                SELECT DISTINCT provider_intent_id FROM payment_events
+                WHERE provider = ? AND provider_account = ? AND booking_id = ?
+                """).params(claim.provider(), claim.providerAccount(), claim.bookingId()).query(String.class).list();
+    }
+
     boolean withinRetryWindow(Claim claim, Duration safeWindow) {
         return jdbc.sql("SELECT clock_timestamp() < ?")
                 .param(claim.firstClaimedAt().plus(safeWindow)).query(Boolean.class).single();
@@ -219,7 +230,7 @@ class PaymentWork {
 
     record Claim(UUID bookingId, Kind kind, UUID claimToken, OffsetDateTime firstClaimedAt,
                  String providerAccount, String providerIntentId, String currency,
-                 long totalGrosz) {
+                 long totalGrosz, String customerIp, String provider) {
         String operationKey() {
             return bookingId + ":" + kind;
         }

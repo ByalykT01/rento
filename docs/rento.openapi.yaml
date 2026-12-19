@@ -1156,6 +1156,10 @@ components:
         currency: { const: PLN }
         totalGrosz: { type: integer, minimum: 1 }
         status: { enum: [CREATING, AWAITING_AUTHORIZATION, CAPTURE_PENDING, CAPTURED, FAILED, EXPIRED] }
+        checkoutUrl:
+          type: [string, 'null']
+          format: uri
+          description: Provider-hosted checkout URL while the hold can still be paid.
       example:
         bookingId: '8b41f27c-4c00-44c1-8c11-176cbdaaeace'
         currency: PLN

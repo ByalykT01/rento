@@ -1,6 +1,6 @@
 package pl.rento.booking;
 
-import java.util.Optional;
+import java.util.List;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
@@ -12,18 +12,19 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "rento.provider.worker.enabled", havingValue = "true", matchIfMissing = true)
 class PaymentWorker {
     private final PaymentWork work;
-    private final Optional<PaymentProvider> provider;
+    private final List<PaymentProvider> providers;
 
-    PaymentWorker(PaymentWork work, Optional<PaymentProvider> provider) {
+    PaymentWorker(PaymentWork work, List<PaymentProvider> providers) {
         this.work = work;
-        this.provider = provider;
+        this.providers = providers;
     }
 
     @Scheduled(fixedDelay = 1000)
     void process() {
-        if (provider.isEmpty()) return;
-        for (int i = 0; i < 10; i++) {
-            if (!processOne(provider.get())) return;
+        for (var provider : providers) {
+            for (int i = 0; i < 10; i++) {
+                if (!processOne(provider)) break;
+            }
         }
     }
 
@@ -39,14 +40,20 @@ class PaymentWorker {
             work.retry(claim);
             return true;
         }
-        if (result != null) work.resolve(claim, result);
+        if (result != null) work.resolve(claim, result, adapter.hostedCheckout());
         return true;
     }
 
     private PaymentProvider.Snapshot providerResult(PaymentProvider adapter, PaymentWork.Claim claim) {
         if (claim.kind() == PaymentWork.Kind.CREATE) {
+            var known = work.notifiedIntents(claim);
+            if (known.size() > 1) {
+                work.review(claim, "Conflicting provider order references");
+                return null;
+            }
+            if (!known.isEmpty()) return adapter.retrieve(known.getFirst());
             if (!safeToRetry(adapter, claim)) return null;
-            return adapter.create(claim.operationKey(), claim.bookingId(), claim.currency(), claim.totalGrosz());
+            return adapter.create(claim.operationKey(), claim.bookingId(), claim.currency(), claim.totalGrosz(), claim.customerIp());
         }
         var state = adapter.retrieve(claim.providerIntentId());
         if (!claim.matches(state)) {

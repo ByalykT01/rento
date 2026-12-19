@@ -19,23 +19,30 @@ import pl.rento.inventory.StayAdmission;
 @Profile({"local-renter", "private-staging"})
 class PaymentAttempts {
     private final JdbcClient jdbc;
-    private final Optional<PaymentProvider> provider;
+    private final PaymentProviders providers;
 
-    PaymentAttempts(JdbcClient jdbc, Optional<PaymentProvider> provider) {
+    PaymentAttempts(JdbcClient jdbc, PaymentProviders providers) {
         this.jdbc = jdbc;
-        this.provider = provider;
+        this.providers = providers;
     }
 
     Optional<Attempt> find(Principal renter, UUID id) {
         return jdbc.sql("""
-                SELECT p.booking_id, p.currency, p.total_grosz, p.status
+                SELECT p.booking_id, p.currency, p.total_grosz, p.status,
+                       CASE WHEN p.status = 'AWAITING_AUTHORIZATION' AND h.booking_status = 'HELD'
+                         AND h.expires_at > statement_timestamp()
+                         AND h.check_in >= (statement_timestamp() AT TIME ZONE 'Europe/Warsaw')::date
+                         AND l.status = 'PUBLISHED'
+                         AND EXISTS (SELECT 1 FROM unit_calendar WHERE hold_id = h.quote_id)
+                         THEN p.checkout_url END AS checkout_url
                 FROM payment_attempts p JOIN reservation_holds h ON h.quote_id = p.booking_id
+                JOIN listings l ON l.id = h.unit_id
                 WHERE p.booking_id = ? AND h.renter = ?
                 """).params(id, renter.getName()).query(Attempt.class).optional();
     }
 
     @Transactional
-    public Started start(Principal renter, UUID id) {
+    public Started start(Principal renter, UUID id, String customerIp) {
         String publication = jdbc.sql("""
                 SELECT l.status FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
                 WHERE h.quote_id = ? AND h.renter = ? FOR UPDATE OF l
@@ -65,18 +72,18 @@ class PaymentAttempts {
                 .param(id).query(Boolean.class).single()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Booking inventory could not be verified");
         }
-        var adapter = provider.orElseThrow(() ->
+        var adapter = providers.active().orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Payment provider unavailable"));
         jdbc.sql("""
-                INSERT INTO payment_attempts (booking_id, provider, provider_account, currency, total_grosz, status)
-                VALUES (?, ?, ?, ?, ?, 'CREATING')
-                """).params(id, adapter.name(), adapter.account(), hold.currency(), hold.totalGrosz()).update();
+                INSERT INTO payment_attempts (booking_id, provider, provider_account, currency, total_grosz, status, customer_ip)
+                VALUES (?, ?, ?, ?, ?, 'CREATING', ?)
+                """).params(id, adapter.name(), adapter.account(), hold.currency(), hold.totalGrosz(), customerIp).update();
         jdbc.sql("INSERT INTO payment_operations (booking_id, kind) VALUES (?, 'CREATE')").param(id).update();
         return new Started(find(renter, id).orElseThrow(), true);
     }
 
     enum Status { CREATING, AWAITING_AUTHORIZATION, CAPTURE_PENDING, CAPTURED, FAILED, EXPIRED }
-    record Attempt(UUID bookingId, String currency, long totalGrosz, Status status) {}
+    record Attempt(UUID bookingId, String currency, long totalGrosz, Status status, String checkoutUrl) {}
     record Started(Attempt attempt, boolean created) {}
     private record HeldStay(CheckoutMode checkoutMode, String bookingStatus, String currency, LocalDate checkIn,
                             OffsetDateTime expiresAt, long totalGrosz) {}

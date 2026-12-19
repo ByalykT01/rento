@@ -17,7 +17,7 @@ final class FakePaymentProvider implements PaymentProvider {
     @Override public Duration safeRetryWindow() { return Duration.ofHours(1); }
 
     @Override
-    public synchronized Snapshot create(String key, UUID bookingId, String currency, long totalGrosz) {
+    public synchronized Snapshot create(String key, UUID bookingId, String currency, long totalGrosz, String customerIp) {
         String id = operations.computeIfAbsent(key, ignored -> UUID.randomUUID().toString());
         var result = intents.computeIfAbsent(id,
                 ignored -> new Snapshot(account(), id, bookingId, currency, totalGrosz, 0, State.AWAITING_AUTHORIZATION));

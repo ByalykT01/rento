@@ -55,8 +55,8 @@ public class CheckoutModeUpgradePostgisTest extends AbstractTestNGSpringContextT
                     assertThat(ids.stream().map(id -> bookingSnapshot(db, id)).toList()).isEqualTo(before);
                     assertThat(db.sql("SELECT checkout_mode FROM reservation_holds")
                             .query(String.class).list()).containsOnly("DEMO").hasSize(4);
-                    var latest = flywayAt(schema, "23");
-                    assertThat(latest.migrate().migrationsExecuted).isEqualTo(5);
+                    var latest = flywayAt(schema, "24");
+                    assertThat(latest.migrate().migrationsExecuted).isEqualTo(6);
                     assertThat(ids.stream().map(id -> bookingSnapshot(db, id)).toList()).isEqualTo(before);
                     assertThat(db.sql("""
                             SELECT column_default IS NULL FROM information_schema.columns

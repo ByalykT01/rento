@@ -170,6 +170,8 @@ function ProviderCheckout({ hold, session }: { hold: Hold, session: RenterSessio
     {!attempt.isError && attempt.data === null &&
       <Button type="button" disabled={start.isPending} onClick={() => start.mutate()}>Start checkout</Button>}
     {!attempt.isError && paymentStatus && <span role="status">{attemptLabels[paymentStatus]}</span>}
+    {!attempt.isError && paymentStatus === 'AWAITING_AUTHORIZATION' && attempt.data?.checkoutUrl &&
+      <Button component="a" href={attempt.data.checkoutUrl}>Continue to payment</Button>}
     {start.isError && !paymentStatus && <Alert color="red">{start.error.message}</Alert>}
   </>
 }
