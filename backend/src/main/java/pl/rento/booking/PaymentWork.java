@@ -17,6 +17,8 @@ import pl.rento.inventory.StayAdmission;
 @Service
 @Profile({"local-renter", "private-staging"})
 class PaymentWork {
+    // Persisted recovery reason. Existing rows use this value.
+    static final String RETRY_WINDOW_ELAPSED = "Provider idempotency window elapsed";
     private final JdbcClient jdbc;
 
     PaymentWork(JdbcClient jdbc) {
@@ -108,6 +110,7 @@ class PaymentWork {
             case FAILED, VOIDED -> fail(claim, PaymentAttempts.Status.FAILED);
             case AUTHORIZED, AWAITING_AUTHORIZATION -> {
                 if (!eligible) {
+                    jdbc.sql("UPDATE payment_attempts SET checkout_url = NULL WHERE booking_id = ?").param(id).update();
                     complete(claim);
                     enqueue(id, Kind.VOID);
                 } else if (state == PaymentProvider.State.AUTHORIZED) {
@@ -221,6 +224,23 @@ class PaymentWork {
                     next_run_at = least(next_run_at, clock_timestamp() + make_interval(secs => least(30, claim_count)))
                 WHERE booking_id = ? AND kind = ? AND claim_token = ? AND lease_until > clock_timestamp()
                 """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
+    }
+
+    @Transactional
+    public void reviewExpiredRetryWindow(Claim claim) {
+        // Serialize with the notification's operation update. Read events in a separate
+        // statement so a notification committed during the lock wait is visible.
+        var locked = jdbc.sql("""
+                SELECT 1 FROM payment_operations
+                WHERE booking_id = ? AND kind = ? AND claim_token = ?
+                  AND lease_until > clock_timestamp() FOR UPDATE
+                """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).query(Integer.class).optional();
+        if (locked.isEmpty()) return;
+        if (claim.kind() == Kind.CREATE && !notifiedIntents(claim).isEmpty()) {
+            retry(claim);
+        } else {
+            review(claim, RETRY_WINDOW_ELAPSED);
+        }
     }
 
     void review(Claim claim, String reason) {

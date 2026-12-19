@@ -35,7 +35,7 @@ class PaymentAttempts {
                          AND l.status = 'PUBLISHED'
                          AND EXISTS (SELECT 1 FROM unit_calendar WHERE hold_id = h.quote_id)
                          AND NOT EXISTS (SELECT 1 FROM payment_operations o WHERE o.booking_id = p.booking_id
-                                         AND o.completed_at IS NULL AND o.review_reason IS NOT NULL)
+                                         AND o.completed_at IS NULL AND (o.review_reason IS NOT NULL OR o.kind = 'VOID'))
                          THEN p.checkout_url END AS checkout_url
                 FROM payment_attempts p JOIN reservation_holds h ON h.quote_id = p.booking_id
                 JOIN listings l ON l.id = h.unit_id

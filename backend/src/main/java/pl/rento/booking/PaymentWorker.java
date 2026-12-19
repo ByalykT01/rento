@@ -78,7 +78,7 @@ class PaymentWorker {
 
     private boolean safeToRetry(PaymentProvider adapter, PaymentWork.Claim claim) {
         if (work.withinRetryWindow(claim, adapter.safeRetryWindow())) return true;
-        work.review(claim, "Provider idempotency window elapsed");
+        work.reviewExpiredRetryWindow(claim);
         return false;
     }
 }

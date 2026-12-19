@@ -36,7 +36,7 @@ class PaymentNotifications {
                 WHERE p.booking_id = o.booking_id AND p.provider = ? AND p.provider_account = ?
                   AND (p.provider_intent_id = ? OR (p.provider_intent_id IS NULL AND p.booking_id = ?))
                   AND o.completed_at IS NULL AND (o.review_reason IS NULL OR
-                      (o.kind = 'CREATE' AND o.review_reason = 'Provider idempotency window elapsed'))
-                """).params(provider, account, intentId, bookingId).update();
+                      (o.kind = 'CREATE' AND o.review_reason = ?))
+                """).params(provider, account, intentId, bookingId, PaymentWork.RETRY_WINDOW_ELAPSED).update();
     }
 }

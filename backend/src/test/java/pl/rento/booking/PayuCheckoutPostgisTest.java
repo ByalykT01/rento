@@ -223,6 +223,39 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
                 .param(booking).query(String.class).single()).contains("mismatch");
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void republishWhileVoiding() throws Exception {
+        startCheckout();
+        runNext();
+        jdbc.sql("UPDATE listings SET status = 'DRAFT' WHERE id = ?").param(listing).update();
+        runNext();
+        jdbc.sql("UPDATE listings SET status = 'PUBLISHED' WHERE id = ?").param(listing).update();
+        assertThat(jdbc.sql("SELECT kind FROM payment_operations WHERE booking_id = ? AND completed_at IS NULL")
+                .param(booking).query(String.class).single()).isEqualTo("VOID");
+        mvc.perform(get(ATTEMPT, booking).with(user("test-renter").roles("RENTER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.checkoutUrl").doesNotExist());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void eventDuringReview() throws Exception {
+        fixture.loseCreate = true;
+        startCheckout();
+        runNext();
+        jdbc.sql("UPDATE payment_operations SET first_claimed_at = clock_timestamp() - interval '2 hours', next_run_at = clock_timestamp() WHERE booking_id = ?").param(booking).update();
+        var claim = work.claim(provider).orElseThrow();
+        assertThat(work.notifiedIntents(claim)).isEmpty();
+        String body = fixture.notification("PENDING");
+        notify(body);
+        assertThat(work.withinRetryWindow(claim, provider.safeRetryWindow())).isFalse();
+        work.reviewExpiredRetryWindow(claim);
+        notify(body);
+        assertThat(work.notifiedIntents(claim)).containsExactly(ORDER_ID);
+        runNext();
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("EXPIRED");
+        assertThat(fixture.creates).isEqualTo(1);
+    }
+
     private void startCheckout() throws Exception {
         mvc.perform(put(ATTEMPT, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
                 .andExpect(status().isCreated());
