@@ -209,6 +209,20 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
                 .param(booking).query(String.class).single()).contains("mismatch");
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void reviewBlocksTheHostedCheckoutLink() throws Exception {
+        startCheckout();
+        runNext();
+        fixture.totalAmount = "49999";
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("AWAITING_AUTHORIZATION");
+        assertThat(fixture.captures).isZero();
+        mvc.perform(get(ATTEMPT, booking).with(user("test-renter").roles("RENTER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.checkoutUrl").doesNotExist());
+        assertThat(jdbc.sql("SELECT review_reason FROM payment_operations WHERE booking_id = ? AND kind = 'CHECK'")
+                .param(booking).query(String.class).single()).contains("mismatch");
+    }
+
     private void startCheckout() throws Exception {
         mvc.perform(put(ATTEMPT, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
                 .andExpect(status().isCreated());
@@ -239,6 +253,7 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         private volatile boolean loseCreate;
         private volatile boolean loseCapture;
         private volatile String capturedAmount = "50000";
+        private volatile String totalAmount = "50000";
         private volatile int creates;
         private volatile int captures;
         private volatile int cancels;
@@ -303,8 +318,8 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         private String orderDetails(String status) {
             return """
                     {"orderId":"%s","extOrderId":"%s:CREATE","merchantPosId":"fixture-pos",
-                    "status":"%s","currencyCode":"PLN","totalAmount":"50000","capturedAmount":"%s"}
-                    """.formatted(ORDER_ID, booking, status, status.equals("COMPLETED") ? capturedAmount : "0");
+                    "status":"%s","currencyCode":"PLN","totalAmount":"%s","capturedAmount":"%s"}
+                    """.formatted(ORDER_ID, booking, status, totalAmount, status.equals("COMPLETED") ? capturedAmount : "0");
         }
 
         private void respond(HttpExchange exchange, int status, String body) throws IOException {

@@ -171,7 +171,11 @@ class PaymentWork {
     }
 
     private void setStatus(UUID id, PaymentAttempts.Status status) {
-        jdbc.sql("UPDATE payment_attempts SET status = ? WHERE booking_id = ?").params(status.name(), id).update();
+        jdbc.sql("""
+                UPDATE payment_attempts SET status = ?,
+                    checkout_url = CASE WHEN ? = 'AWAITING_AUTHORIZATION' THEN checkout_url ELSE NULL END
+                WHERE booking_id = ?
+                """).params(status.name(), status.name(), id).update();
     }
 
     private void enqueue(UUID id, Kind kind) {
