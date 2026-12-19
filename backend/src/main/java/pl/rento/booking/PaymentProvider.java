@@ -13,7 +13,9 @@ interface PaymentProvider {
     Duration safeRetryWindow();
     default boolean hostedCheckout() { return false; }
 
-    Snapshot create(String operationKey, UUID bookingId, String currency, long totalGrosz, String customerIp);
+    Snapshot create(CreateRequest request);
+
+    record CreateRequest(String operationKey, UUID bookingId, String currency, long totalGrosz, String customerIp) {}
 
     Snapshot retrieve(String intentId);
 

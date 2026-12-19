@@ -90,11 +90,11 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> {
                 barrier.await(5, TimeUnit.SECONDS);
-                return attempts.start(() -> "first", booking, "127.0.0.1");
+                return startAttempt(booking);
             });
             var second = executor.submit(() -> {
                 barrier.await(5, TimeUnit.SECONDS);
-                return attempts.start(() -> "first", booking, "127.0.0.1");
+                return startAttempt(booking);
             });
             var firstResult = first.get(5, TimeUnit.SECONDS);
             var secondResult = second.get(5, TimeUnit.SECONDS);
@@ -149,7 +149,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @Test(groups = {"integration", "regression"})
     public void lateAuthorizationIsVoidedWithoutTouchingReplacementHold() {
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         runNext();
         expireHold();
         quotes.removeExpired();
@@ -165,7 +165,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @Test(groups = {"integration", "regression"})
     public void terminalUncapturedFailureReleasesTheDates() {
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         runNext();
         provider.setState(provider.intentId(booking), PaymentProvider.State.AUTHORIZED);
         runNext();
@@ -179,9 +179,9 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @Test(groups = {"integration", "regression"})
     public void staleWorkerCannotFinalizeAfterAnotherClaim() {
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         var old = work.claim(provider).orElseThrow();
-        var snapshot = provider.create(old.operationKey(), booking, "PLN", 50000, "127.0.0.1");
+        var snapshot = provider.create(new PaymentProvider.CreateRequest(old.operationKey(), booking, "PLN", 50000, "127.0.0.1"));
         jdbc.sql("UPDATE payment_operations SET lease_until = clock_timestamp() WHERE booking_id = ?")
                 .param(booking).update();
         work.resolve(old, snapshot, provider.hostedCheckout());
@@ -195,7 +195,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @Test(groups = {"integration", "regression"})
     public void duplicateAndOldEventsOnlyWakeUnfinishedOperations() {
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         runNext();
         runNext();
         provider.setState(provider.intentId(booking), PaymentProvider.State.AUTHORIZED);
@@ -214,7 +214,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @Test(groups = {"integration", "regression"})
     public void stalledProviderWorkIsVisibleUntilReconciled() {
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         runNext();
         var oldest = metrics.get("rento.provider.work.oldest").gauge();
         var outstanding = metrics.get("rento.provider.work.outstanding").gauge();
@@ -234,7 +234,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @Test(groups = {"integration", "regression"})
     public void authorizationChecksDeadlineAfterWaitingForInventoryLock() throws Exception {
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         runNext();
         provider.setState(provider.intentId(booking), PaymentProvider.State.AUTHORIZED);
         try (var executor = Executors.newSingleThreadExecutor()) {
@@ -258,7 +258,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @Test(groups = {"integration", "regression"})
     public void mismatchedCaptureRequiresReviewAndRetainsInventory() {
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         runNext();
         provider.setState(provider.intentId(booking), PaymentProvider.State.AUTHORIZED);
         runNext();
@@ -274,12 +274,12 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
     @Test(groups = {"integration", "regression"})
     public void awaitingAuthorizationCanResumeOnTheSameIntent() {
         int count = provider.intentCount();
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         runNext();
         runNext();
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.AWAITING_AUTHORIZATION);
         assertThat(holds.active(() -> "first")).extracting(HoldService.Hold::quoteId).containsExactly(booking);
-        assertThat(attempts.start(() -> "first", booking, "127.0.0.1").created()).isFalse();
+        assertThat(startAttempt(booking).created()).isFalse();
         provider.setState(provider.intentId(booking), PaymentProvider.State.AUTHORIZED);
         dueNow();
         runNext();
@@ -291,7 +291,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
     @Test(groups = {"integration", "regression"})
     public void uncertainCreationIsNotRetriedAfterProviderIdempotencyExpires() {
         int initial = provider.intentCount();
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         provider.loseCreateResponse();
         runNext();
         jdbc.sql("""
@@ -307,7 +307,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @Test(groups = {"integration", "regression"})
     public void notificationDuringAnInFlightCheckSurvivesItsStaleResponse() {
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         runNext();
         var claim = work.claim(provider).orElseThrow();
         var waiting = provider.retrieve(claim.providerIntentId());
@@ -320,7 +320,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
 
     @Test(groups = {"integration", "regression"})
     public void recoveredCreateAcceptsKnownAuthorizationBeforeTheHoldDeadline() {
-        attempts.start(() -> "first", booking, "127.0.0.1");
+        startAttempt(booking);
         provider.loseCreateResponse();
         runNext();
         provider.setState(provider.intentId(booking), PaymentProvider.State.AUTHORIZED);
@@ -350,5 +350,8 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
     private void dueNow() {
         jdbc.sql("UPDATE payment_operations SET next_run_at = clock_timestamp() WHERE booking_id = ?")
                 .param(booking).update();
+    }
+    private PaymentAttempts.Started startAttempt(UUID booking) {
+        return attempts.start(() -> "first", booking, "127.0.0.1");
     }
 }

@@ -24,8 +24,8 @@ final class RemotePaymentProvider implements PaymentProvider {
     @Override public Duration safeRetryWindow() { return Duration.ofHours(1); }
 
     @Override
-    public Snapshot create(String key, UUID bookingId, String currency, long totalGrosz, String customerIp) {
-        return request(new Command("create", key, bookingId, null, currency, totalGrosz));
+    public Snapshot create(CreateRequest creation) {
+        return request(new Command("create", creation.operationKey(), creation.bookingId(), null, creation.currency(), creation.totalGrosz()));
     }
 
     @Override

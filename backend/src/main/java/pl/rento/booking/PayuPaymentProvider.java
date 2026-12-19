@@ -49,14 +49,14 @@ final class PayuPaymentProvider implements PaymentProvider {
     @Override public Duration safeRetryWindow() { return Duration.ofHours(1); }
 
     @Override
-    public Snapshot create(String operationKey, UUID bookingId, String currency, long totalGrosz, String customerIp) {
-        String amount = Long.toString(totalGrosz);
+    public Snapshot create(CreateRequest creation) {
+        String amount = Long.toString(creation.totalGrosz());
         var order = new LinkedHashMap<String, Object>();
-        order.put("extOrderId", operationKey);
-        order.put("customerIp", customerIp);
+        order.put("extOrderId", creation.operationKey());
+        order.put("customerIp", creation.customerIp());
         order.put("merchantPosId", posId);
-        order.put("description", "Rento reservation " + bookingId);
-        order.put("currencyCode", currency);
+        order.put("description", "Rento reservation " + creation.bookingId());
+        order.put("currencyCode", creation.currency());
         order.put("totalAmount", amount);
         order.put("continueUrl", returnUrl.toString());
         order.put("notifyUrl", notifyUrl.toString());
@@ -68,19 +68,19 @@ final class PayuPaymentProvider implements PaymentProvider {
         var result = send(request, 201, 302, 400);
         String code = result.path("status").path("statusCode").asString();
         if ("ERROR_ORDER_NOT_UNIQUE".equals(code)) {
-            if (!operationKey.equals(required(result, "extOrderId"))) {
+            if (!creation.operationKey().equals(required(result, "extOrderId"))) {
                 throw new IllegalStateException("PayU duplicate order reference mismatch");
             }
             return retrieve(orderId(required(result, "orderId")));
         }
         requireSuccess(result);
-        if (result.hasNonNull("extOrderId") && !operationKey.equals(required(result, "extOrderId"))) {
+        if (result.hasNonNull("extOrderId") && !creation.operationKey().equals(required(result, "extOrderId"))) {
             throw new IllegalStateException("PayU order reference mismatch");
         }
         String intentId = orderId(required(result, "orderId"));
         String checkoutUrl = hostedUrl(required(result, "redirectUri"));
         // The creation response reports request success. The order status is retrieved separately.
-        return new Snapshot(posId, intentId, bookingId, currency, totalGrosz, 0,
+        return new Snapshot(posId, intentId, creation.bookingId(), creation.currency(), creation.totalGrosz(), 0,
                 State.AWAITING_AUTHORIZATION, checkoutUrl);
     }
 

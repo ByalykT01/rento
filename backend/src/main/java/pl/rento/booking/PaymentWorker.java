@@ -53,7 +53,8 @@ class PaymentWorker {
             }
             if (!known.isEmpty()) return adapter.retrieve(known.getFirst());
             if (!safeToRetry(adapter, claim)) return null;
-            return adapter.create(claim.operationKey(), claim.bookingId(), claim.currency(), claim.totalGrosz(), claim.customerIp());
+            return adapter.create(new PaymentProvider.CreateRequest(claim.operationKey(), claim.bookingId(),
+                    claim.currency(), claim.totalGrosz(), claim.customerIp()));
         }
         var state = adapter.retrieve(claim.providerIntentId());
         if (!claim.matches(state)) {

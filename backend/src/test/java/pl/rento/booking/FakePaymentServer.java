@@ -41,7 +41,8 @@ final class FakePaymentServer implements AutoCloseable {
         try (exchange) {
             var command = json.readValue(exchange.getRequestBody(), RemotePaymentProvider.Command.class);
             var result = switch (command.method()) {
-                case "create" -> ledger.create(command.key(), command.bookingId(), command.currency(), command.totalGrosz(), "127.0.0.1");
+                case "create" -> ledger.create(new PaymentProvider.CreateRequest(command.key(), command.bookingId(),
+                        command.currency(), command.totalGrosz(), "127.0.0.1"));
                 case "retrieve" -> {
                     if (pauseReads && !resumed.await(60, TimeUnit.SECONDS)) throw new IllegalStateException("Read paused");
                     yield ledger.retrieve(command.intentId());
