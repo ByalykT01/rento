@@ -40,4 +40,16 @@ public class PaymentProvidersTest {
                 new MockEnvironment().withProperty("RENTO_CHECKOUT_PROVIDER", "missing")))
                 .isInstanceOf(IllegalStateException.class);
     }
+    @Test(groups = "regression")
+    public void payuUrlsRequireHttpsExceptLocalLoopback() {
+        var env = new MockEnvironment().withProperty("URL", "http://localhost:8080/");
+        assertThat(PayuConfiguration.url(env, "URL")).isEqualTo(URI.create("http://localhost:8080/"));
+        env.setProperty("URL", "http://example.test/notify");
+        assertThatThrownBy(() -> PayuConfiguration.url(env, "URL")).isInstanceOf(IllegalArgumentException.class);
+        env.setActiveProfiles("private-staging");
+        env.setProperty("URL", "http://localhost:8080/");
+        assertThatThrownBy(() -> PayuConfiguration.url(env, "URL")).isInstanceOf(IllegalArgumentException.class);
+        env.setProperty("URL", "https://example.test/notify");
+        assertThat(PayuConfiguration.url(env, "URL")).isEqualTo(URI.create("https://example.test/notify"));
+    }
 }

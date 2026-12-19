@@ -34,10 +34,12 @@ class PayuConfiguration {
         return value;
     }
 
-    private static URI url(Environment env, String name) {
+    static URI url(Environment env, String name) {
         URI url = URI.create(required(env, name));
-        if (url.getHost() == null || url.getUserInfo() != null
-                || !("https".equals(url.getScheme()) || "http".equals(url.getScheme()))) {
+        boolean localHttp = !env.matchesProfiles("private-staging") && "http".equals(url.getScheme())
+                && ("localhost".equals(url.getHost()) || "127.0.0.1".equals(url.getHost()) || "[::1]".equals(url.getHost()));
+        if (url.getHost() == null || url.getUserInfo() != null || url.getFragment() != null
+                || !("https".equals(url.getScheme()) || localHttp)) {
             throw new IllegalArgumentException("Invalid URL for " + name);
         }
         return url;
