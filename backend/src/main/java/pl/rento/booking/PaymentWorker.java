@@ -37,7 +37,7 @@ class PaymentWorker {
             result = providerResult(adapter, claim);
         } catch (RuntimeException unavailable) {
             // The provider may have completed the operation. Retry with its original key.
-            work.retry(claim);
+            work.retryProviderFailure(claim);
             return true;
         }
         if (result != null) work.resolve(claim, result, adapter.hostedCheckout());

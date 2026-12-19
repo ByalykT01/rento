@@ -19,6 +19,7 @@ import pl.rento.inventory.StayAdmission;
 class PaymentWork {
     // Persisted recovery reason. Existing rows use this value.
     static final String RETRY_WINDOW_ELAPSED = "Provider idempotency window elapsed";
+    private static final int MAX_CONSECUTIVE_FAILURES = 20;
     private final JdbcClient jdbc;
 
     PaymentWork(JdbcClient jdbc) {
@@ -220,10 +221,21 @@ class PaymentWork {
 
     void retry(Claim claim) {
         jdbc.sql("""
-                UPDATE payment_operations SET claim_token = NULL, lease_until = NULL,
+                UPDATE payment_operations SET claim_token = NULL, lease_until = NULL, consecutive_failures = 0,
                     next_run_at = least(next_run_at, clock_timestamp() + make_interval(secs => least(30, claim_count)))
                 WHERE booking_id = ? AND kind = ? AND claim_token = ? AND lease_until > clock_timestamp()
                 """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
+    }
+
+    void retryProviderFailure(Claim claim) {
+        jdbc.sql("""
+                UPDATE payment_operations SET claim_token = NULL, lease_until = NULL,
+                    consecutive_failures = consecutive_failures + 1,
+                    review_reason = CASE WHEN consecutive_failures + 1 >= ?
+                        THEN 'Provider retry limit reached' ELSE NULL END,
+                    next_run_at = least(next_run_at, clock_timestamp() + make_interval(secs => least(30, claim_count)))
+                WHERE booking_id = ? AND kind = ? AND claim_token = ? AND lease_until > clock_timestamp()
+                """).params(MAX_CONSECUTIVE_FAILURES, claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
     }
 
     @Transactional

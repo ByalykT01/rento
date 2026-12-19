@@ -256,6 +256,28 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         assertThat(fixture.creates).isEqualTo(1);
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void repeatedProviderFailuresRequireReviewAndPreserveInventory() throws Exception {
+        startCheckout();
+        runNext();
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        notify(fixture.notification(fixture.state));
+        runNext();
+        fixture.failRetrieve = true;
+        for (int i = 0; i < 20; i++) {
+            jdbc.sql("UPDATE payment_operations SET next_run_at = clock_timestamp() WHERE booking_id = ?")
+                    .param(booking).update();
+            runNext();
+        }
+        assertThat(work.claim(provider)).isEmpty();
+        assertThat(paymentStatus()).isEqualTo("CAPTURE_PENDING");
+        assertThat(jdbc.sql("SELECT review_reason FROM payment_operations WHERE booking_id = ? AND kind = 'CAPTURE'")
+                .param(booking).query(String.class).single()).isEqualTo("Provider retry limit reached");
+        assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?")
+                .param(booking).query(Integer.class).single()).isEqualTo(1);
+        assertThat(fixture.captures).isZero();
+    }
+
     private void startCheckout() throws Exception {
         mvc.perform(put(ATTEMPT, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
                 .andExpect(status().isCreated());
@@ -285,6 +307,7 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         private volatile JsonNode order;
         private volatile boolean loseCreate;
         private volatile boolean loseCapture;
+        private volatile boolean failRetrieve;
         private volatile String capturedAmount = "50000";
         private volatile String totalAmount = "50000";
         private volatile int creates;
@@ -331,7 +354,7 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
                             {"status":{"statusCode":"SUCCESS"},"orderId":"%s","redirectUri":"%s"}
                             """.formatted(ORDER_ID, CHECKOUT));
                 } else if (method.equals("GET") && path.equals("/api/v2_1/orders/" + ORDER_ID)) {
-                    respond(exchange, 200, "{\"orders\":[" + orderDetails(state) + "]}");
+                    respond(exchange, failRetrieve ? 503 : 200, "{\"orders\":[" + orderDetails(state) + "]}");
                 } else if (method.equals("POST") && path.equals("/api/v2_1/orders/" + ORDER_ID + "/captures")) {
                     captures++;
                     state = "COMPLETED";
