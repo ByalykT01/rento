@@ -57,6 +57,25 @@ public class CheckoutModeUpgradePostgisTest extends AbstractTestNGSpringContextT
                             .query(String.class).list()).containsOnly("DEMO").hasSize(4);
                     var latest = flywayAt(schema, "25");
                     assertThat(latest.migrate().migrationsExecuted).isEqualTo(7);
+                    db.sql("""
+                            INSERT INTO payment_attempts (booking_id, provider, provider_account, currency, total_grosz, status, checkout_url)
+                            VALUES (?, 'payu', 'pos', 'PLN', 50000, 'CREATING', NULL),
+                                   (?, 'payu', 'pos', 'PLN', 50000, 'AWAITING_AUTHORIZATION', 'https://secure.snd.payu.com/pay/old')
+                            """).params(held, pending).update();
+                    db.sql("""
+                            INSERT INTO payment_operations (booking_id, kind, review_reason)
+                            VALUES (?, 'CREATE', 'Provider idempotency window elapsed'), (?, 'VOID', NULL)
+                            """).params(held, pending).update();
+                    db.sql("""
+                            INSERT INTO payment_events (provider, provider_account, event_id, provider_intent_id, booking_id)
+                            VALUES ('payu', 'pos', 'notice', 'order', ?)
+                            """).param(held).update();
+                    var repaired = flywayAt(schema, "26");
+                    assertThat(repaired.migrate().migrationsExecuted).isEqualTo(1);
+                    assertThat(db.sql("SELECT review_reason IS NULL FROM payment_operations WHERE booking_id = ?")
+                            .param(held).query(Boolean.class).single()).isTrue();
+                    assertThat(db.sql("SELECT checkout_url IS NULL FROM payment_attempts WHERE booking_id = ?")
+                            .param(pending).query(Boolean.class).single()).isTrue();
                     assertThat(ids.stream().map(id -> bookingSnapshot(db, id)).toList()).isEqualTo(before);
                     assertThat(db.sql("""
                             SELECT column_default IS NULL FROM information_schema.columns
