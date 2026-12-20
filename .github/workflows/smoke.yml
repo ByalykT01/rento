@@ -25,23 +25,49 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: rento-ci
       RENTO_PORT: 18080
+      MAVEN_CENTRAL_URL: https://maven-central.storage-download.googleapis.com/maven2/
       RENTO_TEST_DB_URL: jdbc:postgresql://127.0.0.1:55432/rento
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Configure smoke environment
+        run: cp .env.example .env
+
+      - name: Cache Maven dependencies
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-${{ runner.arch }}-maven-ci-${{ hashFiles('backend/pom.xml', 'backend/config/maven-settings.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-maven-ci-
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+      - name: Build application image
+        uses: docker/build-push-action@d08e5c354a6adb9ed34480a06d141179aa583294 # v7.0.0
+        with:
+          context: .
+          target: runtime
+          tags: rento-ci-app:latest
+          load: true
+          build-args: |
+            MAVEN_CENTRAL_URL=${{ env.MAVEN_CENTRAL_URL }}
+          cache-from: type=gha,scope=rento-smoke
+          cache-to: type=gha,mode=max,scope=rento-smoke,ignore-error=true
+
       - name: Start stack
         run: |
-          cp .env.example .env
-          docker compose up -d --build --wait --wait-timeout 90
+          docker compose up -d --no-build --wait --wait-timeout 90
           mkdir -p backend/target/provider-web
           docker compose cp app:/app/public/. backend/target/provider-web/
 
       - name: Run regression and smoke tests
         run: |
           chrome_binary=$(command -v google-chrome)
-          JAVA_HOME="$JAVA_HOME_25_X64" mvn -B -ntp -f backend/pom.xml -Psmoke \
+          JAVA_HOME="$JAVA_HOME_25_X64" mvn -B -ntp -s backend/config/maven-settings.xml -f backend/pom.xml -Psmoke \
             -Drento.provider.smoke.web=target/provider-web \
             -Dselenide.browserBinary="$chrome_binary" \
             -Dwebdriver.chrome.driver="$CHROMEWEBDRIVER/chromedriver" verify
