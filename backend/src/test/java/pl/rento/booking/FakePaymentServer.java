@@ -18,6 +18,14 @@ final class FakePaymentServer implements AutoCloseable {
     private final CountDownLatch captureResponse = new CountDownLatch(1);
     private final CountDownLatch resumed = new CountDownLatch(1);
     private volatile boolean pauseReads;
+    private final CountDownLatch refunded = new CountDownLatch(1);
+    private final CountDownLatch refundResponse = new CountDownLatch(1);
+    private volatile RefundProvider.Refund refund;
+    private final java.util.concurrent.atomic.AtomicInteger refundCalls = new java.util.concurrent.atomic.AtomicInteger();
+
+    boolean awaitRefund() throws InterruptedException { return refunded.await(30, TimeUnit.SECONDS); }
+    int refundCount() { return refundCalls.get(); }
+    void releaseRefundResponse() { refundResponse.countDown(); }
     final FakePaymentProvider ledger = new FakePaymentProvider();
 
     FakePaymentServer() throws IOException {
@@ -40,7 +48,7 @@ final class FakePaymentServer implements AutoCloseable {
     private void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
             var command = json.readValue(exchange.getRequestBody(), RemotePaymentProvider.Command.class);
-            var result = switch (command.method()) {
+            Object result = switch (command.method()) {
                 case "create" -> ledger.create(new PaymentProvider.CreateRequest(command.key(), command.bookingId(),
                         command.currency(), command.totalGrosz(), "127.0.0.1"));
                 case "retrieve" -> {
@@ -52,6 +60,19 @@ final class FakePaymentServer implements AutoCloseable {
                     captured.countDown();
                     if (!captureResponse.await(60, TimeUnit.SECONDS)) throw new IllegalStateException("Capture response paused");
                     yield snapshot;
+                }
+                case "refunds" -> refund == null ? java.util.List.of() : java.util.List.of(refund);
+                case "refund" -> {
+                    var order = ledger.retrieve(command.intentId());
+                    if (order.state() != PaymentProvider.State.CAPTURED || order.capturedGrosz() != command.totalGrosz()) {
+                        throw new IllegalStateException("Refund requires a matching capture");
+                    }
+                    refundCalls.incrementAndGet();
+                    refund = new RefundProvider.Refund("refund-1", java.util.UUID.fromString(command.key()),
+                            command.currency(), command.totalGrosz(), RefundProvider.RefundState.FINALIZED);
+                    refunded.countDown();
+                    if (!refundResponse.await(60, TimeUnit.SECONDS)) throw new IllegalStateException("Refund response paused");
+                    yield refund;
                 }
                 case "void" -> ledger.voidAuthorization(command.key(), command.intentId());
                 default -> throw new IllegalArgumentException("Unknown test operation");
@@ -67,6 +88,7 @@ final class FakePaymentServer implements AutoCloseable {
     @Override
     public void close() {
         releaseCaptureResponse();
+        releaseRefundResponse();
         resumeReads();
         server.stop(0);
         executor.close();

@@ -25,7 +25,7 @@ public final class PaymentTestApplication {
 
     @TestConfiguration
     static class ProviderConfiguration {
-        @Bean PaymentProvider remoteProvider(Environment environment) {
+        @Bean RefundProvider remoteProvider(Environment environment) {
             return new RemotePaymentProvider(URI.create(environment.getRequiredProperty("test.provider-url")));
         }
     }
