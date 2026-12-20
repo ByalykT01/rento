@@ -74,6 +74,11 @@ public class CheckoutModeUpgradePostgisTest extends AbstractTestNGSpringContextT
                     assertThat(repaired.migrate().migrationsExecuted).isEqualTo(1);
                     assertThat(db.sql("SELECT review_reason IS NULL FROM payment_operations WHERE booking_id = ?")
                             .param(held).query(Boolean.class).single()).isTrue();
+                    db.sql("UPDATE payment_operations SET review_reason = 'Provider retry limit reached', consecutive_failures = 20 WHERE booking_id = ?")
+                            .param(held).update();
+                    assertThat(flywayAt(schema, "27").migrate().migrationsExecuted).isEqualTo(1);
+                    assertThat(db.sql("SELECT review_reason IS NULL AND consecutive_failures = 0 FROM payment_operations WHERE booking_id = ?")
+                            .param(held).query(Boolean.class).single()).isTrue();
                     assertThat(db.sql("SELECT checkout_url IS NULL FROM payment_attempts WHERE booking_id = ?")
                             .param(pending).query(Boolean.class).single()).isTrue();
                     assertThat(ids.stream().map(id -> bookingSnapshot(db, id)).toList()).isEqualTo(before);

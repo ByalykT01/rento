@@ -19,6 +19,7 @@ import pl.rento.inventory.StayAdmission;
 class PaymentWork {
     // Persisted recovery reason. Existing rows use this value.
     static final String RETRY_WINDOW_ELAPSED = "Provider idempotency window elapsed";
+    static final String RETRY_LIMIT = "Provider retry limit reached";
     private static final int MAX_CONSECUTIVE_FAILURES = 20;
     private final JdbcClient jdbc;
 
@@ -227,19 +228,27 @@ class PaymentWork {
                 """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
     }
 
-    void retryProviderFailure(Claim claim) {
+    @Transactional
+    public void retryProviderFailure(Claim claim, boolean retrievedByNotification) {
+        if (claim.kind() == Kind.CREATE && !retrievedByNotification && resumeIfNotified(claim)) return;
+        String reason = retrievedByNotification ? "Order retrieval retry limit reached" : RETRY_LIMIT;
         jdbc.sql("""
                 UPDATE payment_operations SET claim_token = NULL, lease_until = NULL,
                     consecutive_failures = consecutive_failures + 1,
                     review_reason = CASE WHEN consecutive_failures + 1 >= ?
-                        THEN 'Provider retry limit reached' ELSE NULL END,
+                        THEN ? ELSE NULL END,
                     next_run_at = least(next_run_at, clock_timestamp() + make_interval(secs => least(30, claim_count)))
                 WHERE booking_id = ? AND kind = ? AND claim_token = ? AND lease_until > clock_timestamp()
-                """).params(MAX_CONSECUTIVE_FAILURES, claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
+                """).params(MAX_CONSECUTIVE_FAILURES, reason, claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
     }
 
     @Transactional
     public void reviewExpiredRetryWindow(Claim claim) {
+        if (claim.kind() == Kind.CREATE && resumeIfNotified(claim)) return;
+        review(claim, RETRY_WINDOW_ELAPSED);
+    }
+
+    private boolean resumeIfNotified(Claim claim) {
         // Serialize with the notification's operation update. Read events in a separate
         // statement so a notification committed during the lock wait is visible.
         var locked = jdbc.sql("""
@@ -247,12 +256,10 @@ class PaymentWork {
                 WHERE booking_id = ? AND kind = ? AND claim_token = ?
                   AND lease_until > clock_timestamp() FOR UPDATE
                 """).params(claim.bookingId(), claim.kind().name(), claim.claimToken()).query(Integer.class).optional();
-        if (locked.isEmpty()) return;
-        if (claim.kind() == Kind.CREATE && !notifiedIntents(claim).isEmpty()) {
-            retry(claim);
-        } else {
-            review(claim, RETRY_WINDOW_ELAPSED);
-        }
+        if (locked.isEmpty()) return true;
+        if (notifiedIntents(claim).isEmpty()) return false;
+        retry(claim);
+        return true;
     }
 
     void review(Claim claim, String reason) {

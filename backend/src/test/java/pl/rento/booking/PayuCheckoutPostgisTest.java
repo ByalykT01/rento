@@ -278,6 +278,44 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         assertThat(fixture.captures).isZero();
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void firstSignedOrderReferenceRecoversExhaustedCreation() throws Exception {
+        fixture.loseCreate = true;
+        startCheckout();
+        jdbc.sql("UPDATE payment_operations SET consecutive_failures = 19 WHERE booking_id = ?").param(booking).update();
+        runNext();
+        assertThat(work.claim(provider)).isEmpty();
+        notify(fixture.notification("PENDING"));
+        runNext();
+        runNext();
+        assertThat(paymentStatus()).isEqualTo("EXPIRED");
+        assertThat(fixture.creates).isOne();
+        assertThat(fixture.cancels).isOne();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void notificationDuringLastCreateFailureGetsOneBoundedRetrievalBudget() throws Exception {
+        fixture.loseCreate = true;
+        startCheckout();
+        runNext();
+        jdbc.sql("UPDATE payment_operations SET consecutive_failures = 19, next_run_at = now() WHERE booking_id = ?")
+                .param(booking).update();
+        var claim = work.claim(provider).orElseThrow();
+        assertThat(work.notifiedIntents(claim)).isEmpty();
+        notify(fixture.notification("PENDING"));
+        work.retryProviderFailure(claim, false);
+        fixture.failRetrieve = true;
+        runNext();
+        assertThat(jdbc.sql("SELECT consecutive_failures FROM payment_operations WHERE booking_id = ?")
+                .param(booking).query(Integer.class).single()).isOne();
+        jdbc.sql("UPDATE payment_operations SET consecutive_failures = 19, next_run_at = now() WHERE booking_id = ?")
+                .param(booking).update();
+        runNext();
+        notify(fixture.notification("WAITING_FOR_CONFIRMATION"));
+        assertThat(work.claim(provider)).isEmpty();
+        assertThat(fixture.creates).isOne();
+    }
+
     private void startCheckout() throws Exception {
         mvc.perform(put(ATTEMPT, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
                 .andExpect(status().isCreated());

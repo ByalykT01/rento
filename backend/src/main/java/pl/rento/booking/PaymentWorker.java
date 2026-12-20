@@ -32,21 +32,21 @@ class PaymentWorker {
         var next = work.claim(adapter);
         if (next.isEmpty()) return false;
         var claim = next.get();
+        var known = claim.kind() == PaymentWork.Kind.CREATE ? work.notifiedIntents(claim) : List.<String>of();
         PaymentProvider.Snapshot result;
         try {
-            result = providerResult(adapter, claim);
+            result = providerResult(adapter, claim, known);
         } catch (RuntimeException unavailable) {
             // The provider may have completed the operation. Retry with its original key.
-            work.retryProviderFailure(claim);
+            work.retryProviderFailure(claim, !known.isEmpty());
             return true;
         }
         if (result != null) work.resolve(claim, result, adapter.hostedCheckout());
         return true;
     }
 
-    private PaymentProvider.Snapshot providerResult(PaymentProvider adapter, PaymentWork.Claim claim) {
+    private PaymentProvider.Snapshot providerResult(PaymentProvider adapter, PaymentWork.Claim claim, List<String> known) {
         if (claim.kind() == PaymentWork.Kind.CREATE) {
-            var known = work.notifiedIntents(claim);
             if (known.size() > 1) {
                 work.review(claim, "Conflicting provider order references");
                 return null;

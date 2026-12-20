@@ -31,12 +31,13 @@ class PaymentNotifications {
         if (inserted == 0) return;
         // An event is a hint to retrieve current provider state, including delayed and reordered events.
         jdbc.sql("""
-                UPDATE payment_operations o SET next_run_at = clock_timestamp(), review_reason = NULL
+                UPDATE payment_operations o SET next_run_at = clock_timestamp(), review_reason = NULL,
+                    consecutive_failures = CASE WHEN o.review_reason IS NULL THEN o.consecutive_failures ELSE 0 END
                 FROM payment_attempts p
                 WHERE p.booking_id = o.booking_id AND p.provider = ? AND p.provider_account = ?
                   AND (p.provider_intent_id = ? OR (p.provider_intent_id IS NULL AND p.booking_id = ?))
                   AND o.completed_at IS NULL AND (o.review_reason IS NULL OR
-                      (o.kind = 'CREATE' AND o.review_reason = ?))
-                """).params(provider, account, intentId, bookingId, PaymentWork.RETRY_WINDOW_ELAPSED).update();
+                      (o.kind = 'CREATE' AND o.review_reason IN (?, ?)))
+                """).params(provider, account, intentId, bookingId, PaymentWork.RETRY_WINDOW_ELAPSED, PaymentWork.RETRY_LIMIT).update();
     }
 }
