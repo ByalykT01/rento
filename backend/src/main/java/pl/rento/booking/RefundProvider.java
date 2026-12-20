@@ -5,7 +5,9 @@ import java.util.UUID;
 
 interface RefundProvider extends PaymentProvider {
     List<Refund> refunds(String orderId);
-    void submitRefund(String orderId, UUID externalId, long totalGrosz);
+    Refund submitRefund(String orderId, UUID externalId, long totalGrosz, String reason);
+
+    final class SettlementDeferred extends RuntimeException {}
 
     final class Rejected extends RuntimeException {
         Rejected(String reason) { super(reason); }

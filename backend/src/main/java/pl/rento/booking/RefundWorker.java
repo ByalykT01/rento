@@ -32,7 +32,7 @@ class RefundWorker {
             var order = provider.retrieve(claim.providerIntentId());
             if (!provider.account().equals(order.account()) || !claim.providerIntentId().equals(order.intentId())
                     || !claim.bookingId().equals(order.bookingId()) || !claim.currency().equals(order.currency())
-                    || order.state() != PaymentProvider.State.CAPTURED || order.capturedGrosz() != claim.totalGrosz()) {
+                    || order.totalGrosz() != claim.totalGrosz() || order.state() != PaymentProvider.State.CAPTURED || order.capturedGrosz() != claim.totalGrosz()) {
                 work.review(claim, "Captured order mismatch");
                 return true;
             }
@@ -41,12 +41,14 @@ class RefundWorker {
                 work.review(claim, "Unexpected provider refunds");
             } else if (!refunds.isEmpty()) {
                 work.resolve(claim, refunds.getFirst());
-            } else if (claim.submittedAt() == null && work.markSubmitted(claim)) {
-                provider.submitRefund(claim.providerIntentId(), claim.externalId(), claim.totalGrosz());
-                work.retry(claim);
+            } else if (claim.submittedAt() == null && claim.providerRefundId() == null && work.markSubmitted(claim)) {
+                var receipt = provider.submitRefund(claim.providerIntentId(), claim.externalId(), claim.totalGrosz(), claim.reason());
+                work.submitted(claim, receipt);
             } else {
                 work.retry(claim);
             }
+        } catch (RefundProvider.SettlementDeferred deferred) {
+            work.settlementDeferred(claim);
         } catch (RefundProvider.Rejected rejection) {
             work.review(claim, rejection.getMessage());
         } catch (RuntimeException unavailable) {

@@ -127,25 +127,39 @@ final class PayuPaymentProvider implements RefundProvider {
         if (!rows.isArray()) throw new IllegalStateException("Invalid refund list");
         var refunds = new ArrayList<Refund>();
         for (var row : rows) {
-            refunds.add(new Refund(required(row, "refundId"), UUID.fromString(required(row, "extRefundId")),
-                    required(row, "currencyCode"), Long.parseLong(required(row, "amount")),
-                    RefundState.valueOf(required(row, "status"))));
+            refunds.add(refund(row));
         }
         return List.copyOf(refunds);
     }
 
     @Override
-    public void submitRefund(String intentId, UUID externalId, long totalGrosz) {
-        var body = Map.of("refund", Map.of("description", "Booking cancellation",
+    public Refund submitRefund(String intentId, UUID externalId, long totalGrosz, String reason) {
+        var body = Map.of("refund", Map.of("description", reason,
                 "amount", Long.toString(totalGrosz), "extRefundId", externalId.toString(), "currencyCode", "PLN"));
         var response = send(authorized(ORDERS + "/" + orderId(intentId) + "/refunds")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(), 200, 400);
         String code = response.path("status").path("code").asString();
         switch (code) {
+            case "9101", "9113" -> {
+                if ("OPENPAYU_BUSINESS_ERROR".equals(response.path("status").path("statusCode").asString())) {
+                    throw new RefundProvider.SettlementDeferred();
+                }
+                throw new IllegalStateException("Ambiguous PayU settlement response");
+            }
             case "8300", "9103", "9104", "9105", "9112", "9114", "9115" ->
                     throw new RefundProvider.Rejected("PayU refund rejected with code " + code);
             default -> requireSuccess(response);
         }
+        if (!intentId.equals(required(response, "orderId"))) {
+            throw new RefundProvider.Rejected("PayU refund order mismatch");
+        }
+        return refund(response.path("refund"));
+    }
+
+    private static Refund refund(JsonNode row) {
+        return new Refund(required(row, "refundId"), UUID.fromString(required(row, "extRefundId")),
+                required(row, "currencyCode"), Long.parseLong(required(row, "amount")),
+                RefundState.valueOf(required(row, "status")));
     }
 
     private HttpRequest.Builder authorized(String path) {

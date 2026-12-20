@@ -70,6 +70,12 @@ public class CheckoutModeUpgradePostgisTest extends AbstractTestNGSpringContextT
                             INSERT INTO payment_events (provider, provider_account, event_id, provider_intent_id, booking_id)
                             VALUES ('payu', 'pos', 'notice', 'order', ?)
                             """).param(held).update();
+                    db.sql("""
+                            INSERT INTO payment_attempts (booking_id, provider, provider_account, provider_intent_id,
+                                currency, total_grosz, status)
+                            VALUES (?, 'payu', 'pos', 'captured-order', 'PLN', 50000, 'CAPTURED')
+                            """).param(confirmed).update();
+                    db.sql("UPDATE reservation_holds SET checkout_mode = 'PROVIDER' WHERE quote_id = ?").param(confirmed).update();
                     var repaired = flywayAt(schema, "26");
                     assertThat(repaired.migrate().migrationsExecuted).isEqualTo(1);
                     assertThat(db.sql("SELECT review_reason IS NULL FROM payment_operations WHERE booking_id = ?")
@@ -84,6 +90,19 @@ public class CheckoutModeUpgradePostgisTest extends AbstractTestNGSpringContextT
                     assertThat(flywayAt(schema, "29").migrate().migrationsExecuted).isEqualTo(2);
                     assertThat(db.sql("SELECT count(*) FROM payment_refunds").query(Long.class).single()).isZero();
                     assertThat(ids.stream().map(id -> bookingSnapshot(db, id)).toList()).isEqualTo(before);
+                    db.sql("""
+                            INSERT INTO payment_refunds (booking_id, external_id, provider, provider_account, provider_intent_id,
+                                currency, total_grosz, provider_refund_id, failures)
+                            VALUES (?, ?, 'payu', 'pos', 'captured-order', 'PLN', 50000, 'existing-refund', 2)
+                            """).params(confirmed, UUID.randomUUID()).update();
+                    assertThat(flywayAt(schema, "30").migrate().migrationsExecuted).isEqualTo(1);
+                    assertThat(db.sql("""
+                            SELECT submitted_at IS NOT NULL AND reconciliation_started_at = created_at
+                                AND attempts = 2 AND reason = 'Booking cancellation'
+                            FROM payment_refunds WHERE booking_id = ?
+                            """).param(confirmed).query(Boolean.class).single()).isTrue();
+                    assertThat(db.sql("SELECT status FROM payment_attempts WHERE booking_id = ?")
+                            .param(confirmed).query(String.class).single()).isEqualTo("CAPTURED");
                     assertThat(db.sql("""
                             SELECT column_default IS NULL FROM information_schema.columns
                             WHERE table_schema = ? AND table_name = 'reservation_holds' AND column_name = 'checkout_mode'

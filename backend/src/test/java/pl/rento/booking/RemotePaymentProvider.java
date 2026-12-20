@@ -56,8 +56,8 @@ final class RemotePaymentProvider implements RefundProvider {
     }
 
     @Override
-    public void submitRefund(String orderId, UUID externalId, long totalGrosz) {
-        request(new Command("refund", externalId.toString(), null, orderId, "PLN", totalGrosz));
+    public Refund submitRefund(String orderId, UUID externalId, long totalGrosz, String reason) {
+        return json.treeToValue(request(new Command("refund", externalId.toString(), null, orderId, "PLN", totalGrosz)), Refund.class);
     }
 
     private Snapshot snapshot(Command command) {

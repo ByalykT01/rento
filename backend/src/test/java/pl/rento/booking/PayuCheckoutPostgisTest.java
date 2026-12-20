@@ -379,7 +379,7 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         assertThat(refundWork.markSubmitted(stale)).isTrue();
         // The fixture accepts the refund but returns a transport failure.
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                provider.submitRefund(stale.providerIntentId(), stale.externalId(), stale.totalGrosz()))
+                provider.submitRefund(stale.providerIntentId(), stale.externalId(), stale.totalGrosz(), stale.reason()))
                 .isInstanceOf(IllegalStateException.class);
         jdbc.sql("UPDATE payment_refunds SET lease_until = clock_timestamp() - interval '1 second' WHERE booking_id = ?")
                 .param(booking).update();
@@ -407,6 +407,92 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         assertThat(new RefundWorker(refundWork, List.of(provider)).processOne(provider)).isTrue();
         assertThat(jdbc.sql("SELECT review_reason FROM payment_refunds WHERE booking_id = ?")
                 .param(booking).query(String.class).single()).contains("9112");
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void successfulSubmissionAfterOutageStartsFreshFailureBudget() throws Exception {
+        cancelCapturedBooking();
+        jdbc.sql("UPDATE payment_refunds SET failures = 19 WHERE booking_id = ?").param(booking).update();
+        fixture.loseRefund = false;
+        assertThat(processRefund()).isTrue();
+        assertThat(fixture.refundSubmissions).isOne();
+        assertThat(refundStatus()).isEqualTo("PENDING");
+        assertThat(jdbc.sql("SELECT failures FROM payment_refunds WHERE booking_id = ?")
+                .param(booking).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT provider_refund_id FROM payment_refunds WHERE booking_id = ?")
+                .param(booking).query(String.class).single()).isEqualTo("refund-1");
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void observedRefundCannotBeSubmittedAgainAfterEmptyRetrieval() throws Exception {
+        cancelCapturedBooking();
+        var externalId = jdbc.sql("SELECT external_id FROM payment_refunds WHERE booking_id = ?")
+                .param(booking).query(UUID.class).single();
+        fixture.loseRefund = false;
+        provider.submitRefund(ORDER_ID, externalId, 50000, "Booking cancellation");
+        assertThat(processRefund()).isTrue();
+        fixture.hideRefund = true;
+        makeRefundDue();
+        assertThat(processRefund()).isTrue();
+        assertThat(fixture.refundSubmissions).isOne();
+        assertThat(refundStatus()).isEqualTo("PENDING");
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void pendingRefundEscalatesAtDeadlineEvenAfterWorkerDeath() throws Exception {
+        cancelCapturedBooking();
+        fixture.loseRefund = false;
+        assertThat(processRefund()).isTrue();
+        makeRefundDue();
+        assertThat(processRefund()).isTrue();
+        assertThat(refundStatus()).isEqualTo("PENDING");
+        makeRefundDue();
+        refundWork.claim(provider).orElseThrow();
+        jdbc.sql("""
+                UPDATE payment_refunds SET reconciliation_started_at = clock_timestamp() - interval '2 days',
+                    lease_until = clock_timestamp() - interval '1 second' WHERE booking_id = ?
+                """).param(booking).update();
+        assertThat(processRefund()).isFalse();
+        assertThat(refundStatus()).isEqualTo("REVIEW");
+        assertThat(fixture.refundSubmissions).isOne();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void definitiveSettlementRejectionCanRetryWithSameParameters() throws Exception {
+        cancelCapturedBooking();
+        fixture.refundError = "9113";
+        assertThat(processRefund()).isTrue();
+        assertThat(refundStatus()).isEqualTo("PENDING");
+        assertThat(jdbc.sql("SELECT submitted_at IS NULL FROM payment_refunds WHERE booking_id = ?")
+                .param(booking).query(Boolean.class).single()).isTrue();
+        fixture.refundError = null;
+        fixture.loseRefund = false;
+        makeRefundDue();
+        assertThat(processRefund()).isTrue();
+        assertThat(fixture.refundSubmissions).isEqualTo(2);
+        assertThat(refundStatus()).isEqualTo("PENDING");
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void mismatchedOrderTotalPreventsRefund() throws Exception {
+        cancelCapturedBooking();
+        fixture.totalAmount = "60000";
+        assertThat(processRefund()).isTrue();
+        assertThat(refundStatus()).isEqualTo("REVIEW");
+        assertThat(fixture.refundSubmissions).isZero();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void mismatchedProviderRefundIdRequiresReview() throws Exception {
+        cancelCapturedBooking();
+        fixture.loseRefund = false;
+        assertThat(processRefund()).isTrue();
+        fixture.refundId = "another-refund";
+        fixture.refundState = "FINALIZED";
+        makeRefundDue();
+        assertThat(processRefund()).isTrue();
+        assertThat(refundStatus()).isEqualTo("REVIEW");
+        assertThat(fixture.refundSubmissions).isOne();
     }
 
     @Test(groups = {"integration", "regression"})
@@ -463,8 +549,23 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         runNext();
     }
 
+    private void cancelCapturedBooking() throws Exception {
+        captureBooking();
+        mvc.perform(put("/api/renter/bookings/{id}/cancellation", booking)
+                        .with(user("test-renter").roles("RENTER")).with(csrf()))
+                .andExpect(status().isOk());
+    }
+
     private String refundStatus() {
         return jdbc.sql("SELECT status FROM payment_refunds WHERE booking_id = ?").param(booking).query(String.class).single();
+    }
+
+    private boolean processRefund() {
+        return new RefundWorker(refundWork, List.of(provider)).processOne(provider);
+    }
+
+    private void makeRefundDue() {
+        jdbc.sql("UPDATE payment_refunds SET next_run_at = clock_timestamp() WHERE booking_id = ?").param(booking).update();
     }
 
     private void startCheckout() throws Exception {
@@ -505,13 +606,17 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         private volatile int tokenRequests;
         private volatile int refundSubmissions;
         private volatile boolean rejectRefund;
+        private volatile boolean loseRefund = true;
+        private volatile boolean hideRefund;
+        private volatile String refundError;
+        private volatile String refundId = "refund-1";
         private volatile JsonNode refundRequest;
         private volatile String refundState = "PENDING";
 
         String refundDetails() {
             return """
-                    {"refundId":"refund-1","extRefundId":"%s","amount":"%s","currencyCode":"PLN","status":"%s"}
-                    """.formatted(refundRequest.path("extRefundId").asString(), refundRequest.path("amount").asString(), refundState);
+                    {"refundId":"%s","extRefundId":"%s","amount":"%s","currencyCode":"PLN","status":"%s"}
+                    """.formatted(refundId, refundRequest.path("extRefundId").asString(), refundRequest.path("amount").asString(), refundState);
         }
 
         PayuFixture() throws IOException {
@@ -560,15 +665,21 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
                     respond(exchange, loseCapture ? 503 : 200, "{\"status\":{\"statusCode\":\"SUCCESS\"}}");
                 } else if (path.equals("/api/v2_1/orders/" + ORDER_ID + "/refunds")) {
                     if (method.equals("GET")) {
-                        respond(exchange, 200, refundRequest == null ? "[]" : "[" + refundDetails() + "]");
+                        respond(exchange, 200, refundRequest == null || hideRefund ? "[]" : "[" + refundDetails() + "]");
                     } else {
                         refundSubmissions++;
                         if (rejectRefund) {
                             respond(exchange, 400, "{\"status\":{\"statusCode\":\"OPENPAYU_BUSINESS_ERROR\",\"code\":\"9112\"}}");
                             return;
                         }
+                        if (refundError != null) {
+                            respond(exchange, 400, "{\"status\":{\"statusCode\":\"OPENPAYU_BUSINESS_ERROR\",\"code\":\"" + refundError + "\"}}");
+                            return;
+                        }
                         refundRequest = JsonMapper.shared().readTree(exchange.getRequestBody()).path("refund");
-                        respond(exchange, 503, "{}");
+                        respond(exchange, loseRefund ? 503 : 200, loseRefund ? "{}" : """
+                                {"orderId":"%s","refund":%s,"status":{"statusCode":"SUCCESS"}}
+                                """.formatted(ORDER_ID, refundDetails()));
                     }
                 } else if (method.equals("DELETE") && path.equals("/api/v2_1/orders/" + ORDER_ID)) {
                     cancels++;
