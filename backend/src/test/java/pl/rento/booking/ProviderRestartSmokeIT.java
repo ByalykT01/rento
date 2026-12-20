@@ -16,6 +16,7 @@ import com.networknt.schema.SpecificationVersion;
 import io.restassured.filter.cookie.CookieFilter;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
+import org.openqa.selenium.WindowType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -122,11 +123,20 @@ public class ProviderRestartSmokeIT {
                     assertThat(provider.ledger.captureCount()).isEqualTo(1);
                     assertThat(jdbc.sql("SELECT hold_id FROM unit_calendar WHERE unit_id = ?")
                             .param(listing).query(UUID.class).list()).containsExactly(booking);
-                    var cancelled = renter.request().put("/api/renter/bookings/{id}/cancellation", booking)
-                            .then().statusCode(200).extract().jsonPath();
+                    String firstTab = browser.getWebDriver().getWindowHandle();
+                    browser.getWebDriver().switchTo().newWindow(WindowType.TAB);
+                    browser.open("/");
+                    card.shouldHave(text("Confirmed"));
+                    var cancellation = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
+                    assertBookingContract(cancellation);
+                    var cancelled = cancellation.jsonPath();
                     assertThat(cancelled.getString("refund.status")).isEqualTo("PENDING");
                     assertThat(cancelled.getLong("refund.totalGrosz")).isEqualTo(50_000);
                     assertThat(provider.awaitRefund()).isTrue();
+                    browser.refresh();
+                    card.shouldHave(text("Refund"), text("Pending"));
+                    browser.getWebDriver().close();
+                    browser.getWebDriver().switchTo().window(firstTab);
                     browser.refresh();
                     card.shouldHave(text("Refund"), text("Pending"));
                     other.request().put("/api/renter/holds/{id}", competing).then().statusCode(200);
@@ -137,17 +147,26 @@ public class ProviderRestartSmokeIT {
                 }
             }
             provider.releaseRefundResponse();
-            jdbc.sql("UPDATE payment_refunds SET lease_until = clock_timestamp(), next_run_at = clock_timestamp() WHERE booking_id = ?")
+            jdbc.sql("""
+                    UPDATE payment_refunds SET lease_until = clock_timestamp(), next_run_at = clock_timestamp(),
+                        reconciliation_started_at = clock_timestamp() - interval '2 days' WHERE booking_id = ?
+                    """)
                     .param(booking).update();
             try (var app = start(scopedUrl, schema, roster, web, provider.url(), "refund-after")) {
                 var browser = browser(app.url());
                 try {
                     signIn(browser);
-                    browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
-                            .shouldHave(text("Cancelled"), text("Refunded"));
+                    var card = browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"));
+                    card.shouldHave(text("Cancelled"), text("Under review"));
+                    assertThat(RefundReviewFixture.resume(jdbc, booking, "retrieve")).isOne();
+                    await().atMost(WAIT).until(() -> "REFUNDED".equals(jdbc.sql(
+                            "SELECT status FROM payment_refunds WHERE booking_id = ?").param(booking).query(String.class).single()));
+                    browser.refresh();
+                    card.shouldHave(text("Cancelled"), text("Refunded"));
                     var renter = signIn(app.url(), RENTER, "renter");
-                    var replay = renter.request().put("/api/renter/bookings/{id}/cancellation", booking)
-                            .then().statusCode(200).extract().jsonPath();
+                    var replayResponse = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
+                    assertBookingContract(replayResponse);
+                    var replay = replayResponse.jsonPath();
                     assertThat(replay.getString("refund.status")).isEqualTo("REFUNDED");
                     assertThat(provider.refundCount()).isOne();
                     assertThat(jdbc.sql("SELECT hold_id FROM unit_calendar WHERE unit_id = ?")
@@ -192,6 +211,15 @@ public class ProviderRestartSmokeIT {
     private static SelenideDriver browser(String url) {
         return new SelenideDriver(new SelenideConfig().baseUrl(url).browser("chrome").headless(true)
                 .browserSize("1440x1000").timeout(WAIT.toMillis()).reportsFolder("target/selenide"));
+    }
+
+    private static void assertBookingContract(Response response) {
+        response.then().statusCode(200).contentType(JSON);
+        var contract = new YAMLMapper().readTree(Path.of("..", "docs", "rento.openapi.yaml").toFile());
+        var schema = (ObjectNode) contract.at("/components/schemas/Booking").deepCopy();
+        schema.set("components", contract.required("components"));
+        var registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
+        assertThat(registry.getSchema(schema).validate(response.asString(), InputFormat.JSON)).isEmpty();
     }
 
     private static void assertContract(Response response, String state) {
