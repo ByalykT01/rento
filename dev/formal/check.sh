@@ -28,7 +28,7 @@ run_tlc() {
         -metadir "$work_dir/states-$2" -config "$2.cfg" "$1.tla"
 }
 
-for model in PaymentCheckout ReservationCalendar ListingPhotos Conversations; do
+for model in PaymentCheckout ReservationCalendar ListingPhotos Conversations Refunds; do
     if ! run_tlc "$model" "$model" > "$model.log" 2>&1; then
         cat "$model.log" >&2
         exit 1
@@ -69,3 +69,7 @@ expect_counterexample ListingPhotos CheckCapacity WithinLimit
 expect_counterexample Conversations CheckMember MemberWrites
 expect_counterexample Conversations Deduplicate UniqueSend
 expect_counterexample Conversations MonotoneCursor ReadProgress
+expect_counterexample Refunds DurableObligation ObligationExists
+expect_counterexample Refunds SingleSubmit BoundedRefund
+expect_counterexample Refunds VerifyEvidence VerifiedFinal
+expect_counterexample Refunds ProtectReplacement ReplacementProtected
