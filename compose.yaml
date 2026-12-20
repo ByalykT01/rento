@@ -4,6 +4,8 @@ services:
       context: .
       dockerfile: Dockerfile
       target: runtime
+      args:
+        MAVEN_CENTRAL_URL: ${MAVEN_CENTRAL_URL:-https://repo.maven.apache.org/maven2}
     restart: unless-stopped
     env_file: .env
     environment:

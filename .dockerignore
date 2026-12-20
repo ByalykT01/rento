@@ -4,6 +4,7 @@
 !backend/pom.xml
 !backend/config/
 !backend/config/checkstyle.xml
+!backend/config/maven-settings.xml
 !backend/src/
 !backend/src/**
 !web/

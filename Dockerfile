@@ -9,13 +9,17 @@ COPY web/public/ ./public/
 COPY docs/rento.openapi.yaml /docs/
 RUN npm run api:check && npm run lint && npm run build
 
-FROM maven:3.10.2-eclipse-temurin-25-alpine AS backend-build
+FROM maven:3.10.2-eclipse-temurin-25-alpine AS backend-dependencies
 WORKDIR /build
+ARG MAVEN_CENTRAL_URL=https://repo.maven.apache.org/maven2
 COPY backend/pom.xml ./
-COPY backend/config/checkstyle.xml ./config/checkstyle.xml
+COPY backend/config/checkstyle.xml backend/config/maven-settings.xml ./config/
+# Keep resolved dependencies in an exportable layer for ephemeral CI runners.
+RUN mvn -B -ntp -s config/maven-settings.xml org.apache.maven.plugins:maven-dependency-plugin:go-offline
+
+FROM backend-dependencies AS backend-build
 COPY backend/src/ ./src/
-RUN --mount=type=cache,id=rento-maven,target=/root/.m2,sharing=locked \
-    mvn -B -ntp package && \
+RUN mvn -B -ntp -s config/maven-settings.xml package && \
     java -Djarmode=tools -jar target/rento-0.0.1-SNAPSHOT.jar extract --layers --destination /layers
 
 FROM eclipse-temurin:25-jre-alpine AS runtime
