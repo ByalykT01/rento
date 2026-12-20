@@ -34,3 +34,9 @@ Read the known message as its participant. Verify the restored confirmed stay st
 Configure a separate monitoring host with the external Prometheus [configuration](../monitoring/external-prometheus.yaml.example), [Blackbox Exporter module](../monitoring/blackbox.yaml) and [Alertmanager receiver example](../monitoring/alertmanager.yaml.example). Copy both referenced rule files with the Prometheus config. Replace the targets with private HTTPS routes that the monitoring host can reach. Provide a real responder's webhook as a secret file. Use the existing management metrics route through a protected HTTPS proxy and probe the tester-facing `/api/status` externally.
 
 Run `promtool test rules monitoring/alert-tests.yaml` after rule changes. On staging, prove that a worker pause, loss of the scrape, and a host outage each deliver an alert. Re-enable the worker and confirm that the pending booking finishes and the alert resolves. Record receiver and UTC times in the release evidence. [Prometheus alerting](https://prometheus.io/docs/alerting/latest/overview/)
+
+## Refund reconciliation
+
+Keep provider cancellation disabled until dedicated sandbox capture and refund verification passes. Enable new cancellations with `RENTO_PROVIDER_CANCELLATION_ENABLED=true`. Disabling this flag preserves outstanding refund processing.
+
+Run `ops/refund-audit.sql` alongside the calendar audit. For a refund in review, retrieve the original order and refund history in the matching provider account. Record the order, external refund reference, amount, status and the evidence location in the incident record. To resume retrieval, run `ops/refund-resume.sql` through psql with variables `booking_id`, `operator_name` and `evidence`. The action is recorded in the database and preserves the submission marker. If no refund is visible, retain the obligation and escalate with the provider before any further external write.

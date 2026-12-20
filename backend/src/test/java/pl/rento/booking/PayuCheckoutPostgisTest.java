@@ -329,11 +329,21 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         String cancel = "/api/renter/bookings/{id}/cancellation";
         mvc.perform(put(cancel, booking).with(user("other").roles("RENTER")).with(csrf()))
                 .andExpect(status().isNotFound());
-        for (int i = 0; i < 2; i++) {
-            mvc.perform(put(cancel, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
-                    .andExpect(jsonPath("$.refund.status").value("PENDING"))
-                    .andExpect(jsonPath("$.refund.totalGrosz").value(50000));
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<Void> cancellation = () -> {
+                start.await();
+                mvc.perform(put(cancel, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
+                        .andExpect(jsonPath("$.refund.status").value("PENDING"))
+                        .andExpect(jsonPath("$.refund.totalGrosz").value(50000));
+                return null;
+            };
+            var first = executor.submit(cancellation);
+            var second = executor.submit(cancellation);
+            start.countDown();
+            first.get();
+            second.get();
         }
         assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?").param(booking).query(Long.class).single()).isZero();
         var refunds = new RefundWorker(refundWork, List.of(provider));
