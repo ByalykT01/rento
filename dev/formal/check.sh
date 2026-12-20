@@ -74,3 +74,16 @@ expect_counterexample Refunds SingleSubmit BoundedRefund
 expect_counterexample Refunds VerifyEvidence VerifiedFinal
 expect_counterexample Refunds ProtectReplacement ReplacementProtected
 expect_counterexample Refunds CurrentLease NoStaleWrite
+expect_counterexample Refunds RememberObservation ObservedMarker
+expect_counterexample Refunds FreshBudget SubmissionBudget
+expect_counterexample Refunds ResumeUnsent UnsentRecovery
+
+sed 's/DeadlineReview = TRUE/DeadlineReview = FALSE/' Refunds.cfg > RefundDeadline.cfg
+status=0
+run_tlc Refunds RefundDeadline > RefundDeadline.log 2>&1 || status=$?
+if [[ "$status" != 13 ]] || ! grep -Fq 'Temporal properties were violated' RefundDeadline.log; then
+    cat RefundDeadline.log >&2
+    echo "Expected a liveness counterexample for the refund deadline (TLC exit $status)." >&2
+    exit 1
+fi
+echo "Refunds detected the expected violation of Resolved"
