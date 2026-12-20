@@ -30,6 +30,10 @@ class PayuWebhookController {
         } catch (RuntimeException invalid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid PayU notification");
         }
-        notifications.receive("payu", notice.account(), notice.eventId(), notice.intentId(), notice.bookingId());
+        if (notice.refundId() != null) {
+            notifications.receiveRefund(notice.account(), notice.eventId(), notice.intentId(), notice.bookingId(), notice.refundId());
+        } else {
+            notifications.receive("payu", notice.account(), notice.eventId(), notice.intentId(), notice.bookingId());
+        }
     }
 }

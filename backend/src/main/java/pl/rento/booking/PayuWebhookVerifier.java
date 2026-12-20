@@ -36,15 +36,25 @@ final class PayuWebhookVerifier {
     }
 
     Notice notice(byte[] body) {
-        var order = JsonMapper.shared().readTree(body).path("order");
+        var root = JsonMapper.shared().readTree(body);
+        String eventId = HexFormat.of().formatHex(digest("SHA-256").digest(body));
+        if (root.has("refund")) {
+            if (root.has("order")) throw new IllegalArgumentException("Ambiguous notification");
+            var refund = root.path("refund");
+            PayuPaymentProvider.required(refund, "refundId");
+            PayuPaymentProvider.required(refund, "status");
+            return new Notice(account, eventId, PayuPaymentProvider.orderId(PayuPaymentProvider.required(root, "orderId")),
+                    PayuPaymentProvider.bookingId(PayuPaymentProvider.required(root, "extOrderId")),
+                    UUID.fromString(PayuPaymentProvider.required(refund, "extRefundId")));
+        }
+        var order = root.path("order");
         if (!account.equals(PayuPaymentProvider.required(order, "merchantPosId"))) {
             throw new IllegalArgumentException("PayU account mismatch");
         }
         PayuPaymentProvider.required(order, "status");
         String id = PayuPaymentProvider.orderId(PayuPaymentProvider.required(order, "orderId"));
         UUID booking = PayuPaymentProvider.bookingId(PayuPaymentProvider.required(order, "extOrderId"));
-        String eventId = HexFormat.of().formatHex(digest("SHA-256").digest(body));
-        return new Notice(account, eventId, id, booking);
+        return new Notice(account, eventId, id, booking, null);
     }
 
     private static MessageDigest digest(String algorithm) {
@@ -55,5 +65,5 @@ final class PayuWebhookVerifier {
         }
     }
 
-    record Notice(String account, String eventId, String intentId, UUID bookingId) {}
+    record Notice(String account, String eventId, String intentId, UUID bookingId, UUID refundId) {}
 }

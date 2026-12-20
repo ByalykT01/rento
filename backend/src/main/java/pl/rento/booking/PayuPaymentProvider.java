@@ -9,6 +9,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +19,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** PayU sandbox's full-order, manually collected payment flow. */
-final class PayuPaymentProvider implements PaymentProvider {
+final class PayuPaymentProvider implements RefundProvider {
     static final URI SANDBOX = URI.create("https://secure.snd.payu.com");
     private static final String ORDERS = "/api/v2_1/orders";
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4))
@@ -117,6 +118,28 @@ final class PayuPaymentProvider implements PaymentProvider {
     public Snapshot voidAuthorization(String operationKey, String intentId) {
         requireSuccess(send(authorized(ORDERS + "/" + orderId(intentId)).DELETE().build(), 200));
         return retrieve(intentId);
+    }
+
+    @Override
+    public List<Refund> refunds(String intentId) {
+        var result = send(authorized(ORDERS + "/" + orderId(intentId) + "/refunds").GET().build(), 200);
+        var rows = result.isArray() ? result : result.path("refunds");
+        if (!rows.isArray()) throw new IllegalStateException("Invalid refund list");
+        var refunds = new ArrayList<Refund>();
+        for (var row : rows) {
+            refunds.add(new Refund(required(row, "refundId"), UUID.fromString(required(row, "extRefundId")),
+                    required(row, "currencyCode"), Long.parseLong(required(row, "amount")),
+                    RefundState.valueOf(required(row, "status"))));
+        }
+        return List.copyOf(refunds);
+    }
+
+    @Override
+    public void submitRefund(String intentId, UUID externalId, long totalGrosz) {
+        var body = Map.of("refund", Map.of("description", "Booking cancellation",
+                "amount", Long.toString(totalGrosz), "extRefundId", externalId.toString(), "currencyCode", "PLN"));
+        requireSuccess(send(authorized(ORDERS + "/" + orderId(intentId) + "/refunds")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(), 200));
     }
 
     private HttpRequest.Builder authorized(String path) {

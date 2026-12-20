@@ -40,4 +40,18 @@ class PaymentNotifications {
                       (o.kind = 'CREATE' AND o.review_reason IN (?, ?)))
                 """).params(provider, account, intentId, bookingId, PaymentWork.RETRY_WINDOW_ELAPSED, PaymentWork.RETRY_LIMIT).update();
     }
+    @Transactional
+    public void receiveRefund(String account, String eventId, String intentId, UUID bookingId, UUID refundId) {
+        int inserted = jdbc.sql("""
+                INSERT INTO payment_events (provider, provider_account, event_id, provider_intent_id, booking_id)
+                SELECT provider, provider_account, ?, provider_intent_id, booking_id FROM payment_refunds
+                WHERE provider = 'payu' AND provider_account = ? AND provider_intent_id = ?
+                  AND booking_id = ? AND external_id = ? ON CONFLICT DO NOTHING
+                """).params(eventId, account, intentId, bookingId, refundId).update();
+        if (inserted == 0) return;
+        jdbc.sql("""
+                UPDATE payment_refunds SET next_run_at = clock_timestamp()
+                WHERE booking_id = ? AND external_id = ? AND status = 'PENDING'
+                """).params(bookingId, refundId).update();
+    }
 }
