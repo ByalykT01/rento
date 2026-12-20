@@ -1,11 +1,15 @@
 package pl.rento.booking;
 
 import java.security.Principal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -22,22 +26,33 @@ class BookingService {
     private final JdbcClient jdbc;
     private final ApplicationEventPublisher events;
 
-    BookingService(JdbcClient jdbc, ApplicationEventPublisher events) {
+    private final List<RefundProvider> refundProviders;
+    private final boolean providerCancellationEnabled;
+
+    BookingService(JdbcClient jdbc, ApplicationEventPublisher events, List<RefundProvider> refundProviders,
+                   @Value("${rento.provider.cancellation.enabled:false}") boolean providerCancellationEnabled) {
         this.jdbc = jdbc;
         this.events = events;
+        this.refundProviders = refundProviders;
+        this.providerCancellationEnabled = providerCancellationEnabled;
     }
 
     private static final String SELECT_BOOKING = """
             SELECT h.quote_id AS id, l.title, h.check_in, h.check_out, h.currency,
                    h.nightly_rate_grosz::bigint * (h.check_out - h.check_in) AS total_grosz,
-                   h.booking_status AS status, h.checkout_mode
+                   h.booking_status AS status, h.checkout_mode,
+                   p.provider, p.provider_account, p.status AS payment_status,
+                   r.status AS refund_status, r.total_grosz AS refund_total
+
             FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
+            LEFT JOIN payment_attempts p ON p.booking_id = h.quote_id
+            LEFT JOIN payment_refunds r ON r.booking_id = h.quote_id
             WHERE h.renter = ?
             """;
 
     List<Booking> list(Principal renter) {
         return jdbc.sql(SELECT_BOOKING + " AND h.booking_status <> 'HELD' ORDER BY h.check_in, h.quote_id")
-                .param(renter.getName()).query(Booking.class).list();
+                .param(renter.getName()).query(this::bookingRow).list();
     }
 
     BookingLocation location(Principal renter, UUID id) {
@@ -57,7 +72,7 @@ class BookingService {
         if (payment.outcome() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         String username = renter.getName();
         var booking = jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ?").params(username, id)
-                .query(Booking.class).optional()
+                .query(this::bookingRow).optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         requireDemo(booking);
         if (booking.status() != BookingStatus.HELD) return booking;
@@ -93,27 +108,64 @@ class BookingService {
                 UPDATE reservation_holds SET booking_status = 'CAPTURE_PENDING', payment_accepted_at = ?
                 WHERE quote_id = ?
                 """).params(eligibility.checkedAt(), id).update();
-        return jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ?").params(username, id).query(Booking.class).single();
+        return jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ?").params(username, id).query(this::bookingRow).single();
     }
 
     @Transactional
     public Booking cancel(Principal renter, UUID id) {
         String username = renter.getName();
+        jdbc.sql("""
+                SELECT l.id FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
+                WHERE h.quote_id = ? AND h.renter = ? FOR UPDATE OF l
+                """).params(id, username).query(UUID.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var booking = bookingForUpdate(username, id);
-        requireDemo(booking);
         if (booking.status() == BookingStatus.CANCELLED) return booking;
         if (!booking.isCancellable()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only confirmed bookings before check-in day can be cancelled");
         }
 
+        if (booking.checkoutMode() == CheckoutMode.PROVIDER) createRefund(booking);
         jdbc.sql("UPDATE reservation_holds SET booking_status = 'CANCELLED' WHERE quote_id = ?").param(id).update();
         jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(id).update();
         return bookingForUpdate(username, id);
     }
 
+    private void createRefund(Booking booking) {
+        int inserted = jdbc.sql("""
+                INSERT INTO payment_refunds (booking_id, external_id, provider, provider_account,
+                    provider_intent_id, currency, total_grosz)
+                SELECT booking_id, ?, provider, provider_account, provider_intent_id, currency, total_grosz
+                FROM payment_attempts p WHERE booking_id = ? AND status = 'CAPTURED'
+                  AND provider_intent_id IS NOT NULL AND total_grosz = ? AND currency = ?
+                  AND EXISTS (SELECT 1 FROM unit_calendar WHERE hold_id = p.booking_id)
+                  AND EXISTS (SELECT 1 FROM payment_operations WHERE booking_id = p.booking_id
+                      AND kind = 'CAPTURE' AND completed_at IS NOT NULL)
+                """).params(UUID.randomUUID(), booking.id(), booking.totalGrosz(), booking.currency()).update();
+        if (inserted != 1) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Capture evidence unavailable");
+    }
+
+    private Booking bookingRow(ResultSet row, int index) throws SQLException {
+        var mode = CheckoutMode.valueOf(row.getString("checkout_mode"));
+        var status = BookingStatus.valueOf(row.getString("status"));
+        var checkIn = row.getObject("check_in", LocalDate.class);
+        String providerName = row.getString("provider");
+        String providerAccount = row.getString("provider_account");
+        boolean supported = mode == CheckoutMode.DEMO || (providerCancellationEnabled
+                && "CAPTURED".equals(row.getString("payment_status"))
+                && refundProviders.stream().anyMatch(provider -> provider.name().equals(providerName)
+                    && provider.account().equals(providerAccount)));
+        boolean cancellable = supported && status == BookingStatus.CONFIRMED && checkIn.isAfter(StayAdmission.today());
+        String refundStatus = row.getString("refund_status");
+        var refund = refundStatus == null ? null : new RefundSummary(refundStatus, row.getString("currency"), row.getLong("refund_total"));
+        return new Booking(row.getObject("id", UUID.class), row.getString("title"), checkIn,
+                row.getObject("check_out", LocalDate.class), row.getString("currency"), row.getLong("total_grosz"),
+                status, mode, cancellable, refund);
+    }
+
     private Booking bookingForUpdate(String username, UUID id) {
         return jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ? FOR UPDATE OF h")
-                .params(username, id).query(Booking.class).optional()
+                .params(username, id).query(this::bookingRow).optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
@@ -148,9 +200,9 @@ class BookingService {
     record Payment(Outcome outcome) {}
     record BookingLocation(String address, double longitude, double latitude) {}
     record Booking(UUID id, String title, LocalDate checkIn, LocalDate checkOut, String currency,
-                   long totalGrosz, BookingStatus status, CheckoutMode checkoutMode) {
-        public boolean isCancellable() {
-            return checkoutMode == CheckoutMode.DEMO && status == BookingStatus.CONFIRMED && checkIn.isAfter(StayAdmission.today());
-        }
+                   long totalGrosz, BookingStatus status, CheckoutMode checkoutMode, boolean cancellable,
+                   @JsonInclude(JsonInclude.Include.NON_NULL) RefundSummary refund) {
+        public boolean isCancellable() { return cancellable; }
     }
+    record RefundSummary(String status, String currency, long totalGrosz) {}
 }
