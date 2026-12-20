@@ -81,6 +81,8 @@ public class CheckoutModeUpgradePostgisTest extends AbstractTestNGSpringContextT
                             .param(held).query(Boolean.class).single()).isTrue();
                     assertThat(db.sql("SELECT checkout_url IS NULL FROM payment_attempts WHERE booking_id = ?")
                             .param(pending).query(Boolean.class).single()).isTrue();
+                    assertThat(flywayAt(schema, "28").migrate().migrationsExecuted).isEqualTo(1);
+                    assertThat(db.sql("SELECT count(*) FROM payment_refunds").query(Long.class).single()).isZero();
                     assertThat(ids.stream().map(id -> bookingSnapshot(db, id)).toList()).isEqualTo(before);
                     assertThat(db.sql("""
                             SELECT column_default IS NULL FROM information_schema.columns

@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @PostgisIntegration
 @TestPropertySource(properties = {
-        "rento.payu.enabled=true", "rento.provider.worker.enabled=false",
+        "rento.payu.enabled=true", "rento.provider.cancellation.enabled=true", "rento.provider.worker.enabled=false",
         "RENTO_PAYU_MANUAL_COLLECTION_CONFIRMED=true",
         "RENTO_PAYU_POS_ID=fixture-pos", "RENTO_PAYU_CLIENT_ID=fixture-client",
         "RENTO_PAYU_CLIENT_SECRET=fixture-secret", "RENTO_PAYU_SECOND_KEY=fixture-key",
@@ -55,6 +55,7 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
     @Autowired HoldService holds;
     @Autowired PaymentWork work;
     @Autowired MockMvc mvc;
+    @Autowired RefundWork refundWork;
 
     private UUID listing;
     private UUID booking;
@@ -79,6 +80,7 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         if (fixture != null) fixture.close();
         jdbc.sql("DELETE FROM payment_events WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM payment_operations WHERE booking_id = ?").param(booking).update();
+        jdbc.sql("DELETE FROM payment_refunds WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM payment_attempts WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM reservation_holds WHERE unit_id = ?").param(listing).update();
         jdbc.sql("DELETE FROM stay_quotes WHERE unit_id = ?").param(listing).update();
@@ -316,6 +318,68 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         assertThat(fixture.creates).isOne();
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void cancellationRefundRecoversLostResponseWithoutSubmittingTwice() throws Exception {
+        startCheckout();
+        runNext();
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        notify(fixture.notification(fixture.state));
+        runNext();
+        runNext();
+        String cancel = "/api/renter/bookings/{id}/cancellation";
+        mvc.perform(put(cancel, booking).with(user("other").roles("RENTER")).with(csrf()))
+                .andExpect(status().isNotFound());
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(put(cancel, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
+                    .andExpect(jsonPath("$.refund.status").value("PENDING"))
+                    .andExpect(jsonPath("$.refund.totalGrosz").value(50000));
+        }
+        assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?").param(booking).query(Long.class).single()).isZero();
+        var refunds = new RefundWorker(refundWork, List.of(provider));
+        assertThat(refunds.processOne(provider)).isTrue();
+        assertThat(fixture.refundSubmissions).isOne();
+        fixture.refundState = "FINALIZED";
+        String notice = """
+                {"orderId":"%s","extOrderId":"%s:CREATE","refund":%s}
+                """.formatted(ORDER_ID, booking, fixture.refundDetails());
+        notify(notice);
+        notify(notice);
+        assertThat(new RefundWorker(refundWork, List.of(provider)).processOne(provider)).isTrue();
+        mvc.perform(put(cancel, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.refund.status").value("REFUNDED"));
+        assertThat(fixture.refundSubmissions).isOne();
+        assertThat(paymentStatus()).isEqualTo("CAPTURED");
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void canceledRefundRequiresReviewAndStaleLeaseCannotFinalize() throws Exception {
+        startCheckout();
+        runNext();
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        notify(fixture.notification(fixture.state));
+        runNext();
+        runNext();
+        mvc.perform(put("/api/renter/bookings/{id}/cancellation", booking)
+                        .with(user("test-renter").roles("RENTER")).with(csrf()))
+                .andExpect(status().isOk());
+        var stale = refundWork.claim(provider).orElseThrow();
+        assertThat(refundWork.markSubmitted(stale)).isTrue();
+        // The fixture accepts the refund but returns a transport failure.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                provider.submitRefund(stale.providerIntentId(), stale.externalId(), stale.totalGrosz()))
+                .isInstanceOf(IllegalStateException.class);
+        jdbc.sql("UPDATE payment_refunds SET lease_until = clock_timestamp() - interval '1 second' WHERE booking_id = ?")
+                .param(booking).update();
+        fixture.refundState = "CANCELED";
+        assertThat(new RefundWorker(refundWork, List.of(provider)).processOne(provider)).isTrue();
+        refundWork.resolve(stale, new RefundProvider.Refund("refund-1", stale.externalId(), "PLN", 50000,
+                RefundProvider.RefundState.FINALIZED));
+        mvc.perform(get("/api/renter/bookings").with(user("test-renter").roles("RENTER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].refund.status").value("REVIEW"));
+        assertThat(fixture.refundSubmissions).isOne();
+    }
+
     private void startCheckout() throws Exception {
         mvc.perform(put(ATTEMPT, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
                 .andExpect(status().isCreated());
@@ -352,6 +416,15 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         private volatile int captures;
         private volatile int cancels;
         private volatile int tokenRequests;
+        private volatile int refundSubmissions;
+        private volatile JsonNode refundRequest;
+        private volatile String refundState = "PENDING";
+
+        String refundDetails() {
+            return """
+                    {"refundId":"refund-1","extRefundId":"%s","amount":"%s","currencyCode":"PLN","status":"%s"}
+                    """.formatted(refundRequest.path("extRefundId").asString(), refundRequest.path("amount").asString(), refundState);
+        }
 
         PayuFixture() throws IOException {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -397,6 +470,14 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
                     captures++;
                     state = "COMPLETED";
                     respond(exchange, loseCapture ? 503 : 200, "{\"status\":{\"statusCode\":\"SUCCESS\"}}");
+                } else if (path.equals("/api/v2_1/orders/" + ORDER_ID + "/refunds")) {
+                    if (method.equals("GET")) {
+                        respond(exchange, 200, refundRequest == null ? "[]" : "[" + refundDetails() + "]");
+                    } else {
+                        refundSubmissions++;
+                        refundRequest = JsonMapper.shared().readTree(exchange.getRequestBody()).path("refund");
+                        respond(exchange, 503, "{}");
+                    }
                 } else if (method.equals("DELETE") && path.equals("/api/v2_1/orders/" + ORDER_ID)) {
                     cancels++;
                     state = "CANCELED";
