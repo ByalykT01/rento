@@ -73,3 +73,4 @@ expect_counterexample Refunds DurableObligation ObligationExists
 expect_counterexample Refunds SingleSubmit BoundedRefund
 expect_counterexample Refunds VerifyEvidence VerifiedFinal
 expect_counterexample Refunds ProtectReplacement ReplacementProtected
+expect_counterexample Refunds CurrentLease NoStaleWrite
