@@ -324,7 +324,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Cancel a confirmed demo booking */
+        /** Cancel an eligible confirmed booking */
         put: operations["cancelBooking"];
         post?: never;
         delete?: never;
@@ -836,6 +836,14 @@ export interface components {
             /** @description Whether the booking can currently be cancelled. */
             cancellable: boolean;
             checkoutMode: components["schemas"]["CheckoutMode"];
+            refund?: components["schemas"]["RefundSummary"];
+        };
+        RefundSummary: {
+            /** @enum {unknown} */
+            status: "PENDING" | "REFUNDED" | "REVIEW";
+            /** @constant */
+            currency: "PLN";
+            totalGrosz: number;
         };
         /** @enum {unknown} */
         CheckoutMode: "DEMO" | "PROVIDER";
@@ -1469,6 +1477,14 @@ export interface operations {
                         merchantPosId: string;
                         status: string;
                     };
+                } | {
+                    orderId: string;
+                    extOrderId: string;
+                    refund: {
+                        refundId: string;
+                        extRefundId: string;
+                        status: string;
+                    };
                 };
             };
         };
@@ -1595,6 +1611,13 @@ export interface operations {
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
             409: components["responses"]["Error409"];
+            /** @description Booking eligibility could not be verified */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getOwnerSession: {

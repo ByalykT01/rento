@@ -342,17 +342,30 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [order]
-              properties:
-                order:
-                  type: object
-                  required: [orderId, extOrderId, merchantPosId, status]
+              oneOf:
+                - type: object
+                  required: [order]
+                  properties:
+                    order:
+                      type: object
+                      required: [orderId, extOrderId, merchantPosId, status]
+                      properties:
+                        orderId: { type: string }
+                        extOrderId: { type: string }
+                        merchantPosId: { type: string }
+                        status: { type: string }
+                - type: object
+                  required: [orderId, extOrderId, refund]
                   properties:
                     orderId: { type: string }
                     extOrderId: { type: string }
-                    merchantPosId: { type: string }
-                    status: { type: string }
+                    refund:
+                      type: object
+                      required: [refundId, extRefundId, status]
+                      properties:
+                        refundId: { type: string }
+                        extRefundId: { type: string }
+                        status: { type: string }
       responses:
         '200': { description: Notification accepted }
         '400': { $ref: '#/components/responses/Error400' }
@@ -432,7 +445,7 @@ paths:
       - $ref: '#/components/parameters/id'
     put:
       operationId: cancelBooking
-      summary: Cancel a confirmed demo booking
+      summary: Cancel an eligible confirmed booking
       security:
         - session: []
           csrf: []
@@ -447,6 +460,7 @@ paths:
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
         '409': { $ref: '#/components/responses/Error409' }
+        '503': { description: Booking eligibility could not be verified }
   /api/owner/session:
     get:
       operationId: getOwnerSession
@@ -1178,6 +1192,15 @@ components:
             status: { enum: [CAPTURE_PENDING, CONFIRMED, CANCELLED, PAYMENT_FAILED] }
             cancellable: { type: boolean, description: Whether the booking can currently be cancelled. }
             checkoutMode: { $ref: '#/components/schemas/CheckoutMode' }
+            refund:
+              $ref: '#/components/schemas/RefundSummary'
+    RefundSummary:
+      type: object
+      required: [status, currency, totalGrosz]
+      properties:
+        status: { enum: [PENDING, REFUNDED, REVIEW] }
+        currency: { const: PLN }
+        totalGrosz: { type: integer, minimum: 1 }
     CheckoutMode:
       enum: [DEMO, PROVIDER]
     PaymentAttempt:
