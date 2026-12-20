@@ -839,7 +839,10 @@ export interface components {
             refund?: components["schemas"]["RefundSummary"];
         };
         RefundSummary: {
-            /** @enum {unknown} */
+            /**
+             * @description Pending reconciliation, verified finalized refund, or an obligation requiring operator review.
+             * @enum {unknown}
+             */
             status: "PENDING" | "REFUNDED" | "REVIEW";
             /** @constant */
             currency: "PLN";
@@ -1611,7 +1614,7 @@ export interface operations {
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
             409: components["responses"]["Error409"];
-            /** @description Booking eligibility could not be verified */
+            /** @description Booking eligibility or inventory could not be verified or cancellation was temporarily unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
