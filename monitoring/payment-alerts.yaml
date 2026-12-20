@@ -26,3 +26,11 @@ groups:
         expr: absent_over_time(rento_payment_pending_oldest_seconds{job="rento"}[2m])
         annotations:
           summary: Rento has emitted no pending payment age metric for two minutes.
+      - alert: RentoRefundStalled
+        expr: rento_refund_oldest_seconds > 300
+        annotations:
+          summary: A refund has been pending for over five minutes.
+      - alert: RentoRefundReview
+        expr: rento_refund_review > 0
+        annotations:
+          summary: A refund requires manual reconciliation.

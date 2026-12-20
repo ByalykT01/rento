@@ -86,3 +86,25 @@ tests:
       - eval_time: 90s
         alertname: RentoProviderPaymentReview
         exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'rento_refund_oldest_seconds{job="rento",instance="app"}'
+        values: '0 301 0'
+      - series: 'rento_refund_review{job="rento",instance="app"}'
+        values: '0 1 0'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: RentoRefundStalled
+        exp_alerts:
+          - exp_labels: {job: rento, instance: app}
+            exp_annotations:
+              summary: A refund has been pending for over five minutes.
+      - eval_time: 15s
+        alertname: RentoRefundReview
+        exp_alerts:
+          - exp_labels: {job: rento, instance: app}
+            exp_annotations:
+              summary: A refund requires manual reconciliation.
+      - eval_time: 30s
+        alertname: RentoRefundReview
+        exp_alerts: []

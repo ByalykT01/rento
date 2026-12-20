@@ -27,6 +27,21 @@ class ProviderPaymentMetrics implements MeterBinder {
         Gauge.builder("rento.provider.work.review", this, ProviderPaymentMetrics::review)
                 .description("Provider operations awaiting manual reconciliation")
                 .register(registry);
+        Gauge.builder("rento.refund.pending", this, m -> m.refundCount("PENDING")).register(registry);
+        Gauge.builder("rento.refund.review", this, m -> m.refundCount("REVIEW")).register(registry);
+        Gauge.builder("rento.refund.oldest", this, ProviderPaymentMetrics::oldestRefund)
+                .baseUnit("seconds").register(registry);
+    }
+
+    private long refundCount(String status) {
+        return jdbc.sql("SELECT count(*) FROM payment_refunds WHERE status = ?").param(status).query(Long.class).single();
+    }
+
+    private double oldestRefund() {
+        return jdbc.sql("""
+                SELECT coalesce(extract(epoch FROM clock_timestamp() - min(created_at)), 0)
+                FROM payment_refunds WHERE status = 'PENDING'
+                """).query(Double.class).single();
     }
 
     private long outstanding() {
