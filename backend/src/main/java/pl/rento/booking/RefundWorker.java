@@ -47,6 +47,8 @@ class RefundWorker {
             } else {
                 work.retry(claim);
             }
+        } catch (RefundProvider.Rejected rejection) {
+            work.review(claim, rejection.getMessage());
         } catch (RuntimeException unavailable) {
             work.retry(claim);
         }

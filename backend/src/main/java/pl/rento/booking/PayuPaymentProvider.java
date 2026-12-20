@@ -138,8 +138,14 @@ final class PayuPaymentProvider implements RefundProvider {
     public void submitRefund(String intentId, UUID externalId, long totalGrosz) {
         var body = Map.of("refund", Map.of("description", "Booking cancellation",
                 "amount", Long.toString(totalGrosz), "extRefundId", externalId.toString(), "currencyCode", "PLN"));
-        requireSuccess(send(authorized(ORDERS + "/" + orderId(intentId) + "/refunds")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(), 200));
+        var response = send(authorized(ORDERS + "/" + orderId(intentId) + "/refunds")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(), 200, 400);
+        String code = response.path("status").path("code").asString();
+        switch (code) {
+            case "8300", "9103", "9104", "9105", "9112", "9114", "9115" ->
+                    throw new RefundProvider.Rejected("PayU refund rejected with code " + code);
+            default -> requireSuccess(response);
+        }
     }
 
     private HttpRequest.Builder authorized(String path) {

@@ -390,6 +390,23 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         assertThat(fixture.refundSubmissions).isOne();
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void permanentRefundRejectionEscalatesImmediately() throws Exception {
+        startCheckout();
+        runNext();
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        notify(fixture.notification(fixture.state));
+        runNext();
+        runNext();
+        mvc.perform(put("/api/renter/bookings/{id}/cancellation", booking)
+                        .with(user("test-renter").roles("RENTER")).with(csrf()))
+                .andExpect(status().isOk());
+        fixture.rejectRefund = true;
+        assertThat(new RefundWorker(refundWork, List.of(provider)).processOne(provider)).isTrue();
+        assertThat(jdbc.sql("SELECT review_reason FROM payment_refunds WHERE booking_id = ?")
+                .param(booking).query(String.class).single()).contains("9112");
+    }
+
     private void startCheckout() throws Exception {
         mvc.perform(put(ATTEMPT, booking).with(user("test-renter").roles("RENTER")).with(csrf()))
                 .andExpect(status().isCreated());
@@ -427,6 +444,7 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         private volatile int cancels;
         private volatile int tokenRequests;
         private volatile int refundSubmissions;
+        private volatile boolean rejectRefund;
         private volatile JsonNode refundRequest;
         private volatile String refundState = "PENDING";
 
@@ -485,6 +503,10 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
                         respond(exchange, 200, refundRequest == null ? "[]" : "[" + refundDetails() + "]");
                     } else {
                         refundSubmissions++;
+                        if (rejectRefund) {
+                            respond(exchange, 400, "{\"status\":{\"statusCode\":\"OPENPAYU_BUSINESS_ERROR\",\"code\":\"9112\"}}");
+                            return;
+                        }
                         refundRequest = JsonMapper.shared().readTree(exchange.getRequestBody()).path("refund");
                         respond(exchange, 503, "{}");
                     }
