@@ -8,6 +8,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -56,6 +57,7 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
     @Autowired PaymentWork work;
     @Autowired MockMvc mvc;
     @Autowired RefundWork refundWork;
+    @Autowired DataSource dataSource;
 
     private UUID listing;
     private UUID booking;
@@ -405,6 +407,64 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         assertThat(new RefundWorker(refundWork, List.of(provider)).processOne(provider)).isTrue();
         assertThat(jdbc.sql("SELECT review_reason FROM payment_refunds WHERE booking_id = ?")
                 .param(booking).query(String.class).single()).contains("9112");
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void missingCalendarRollsBackCancellation() throws Exception {
+        captureBooking();
+        jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(booking).update();
+        mvc.perform(put("/api/renter/bookings/{id}/cancellation", booking)
+                        .with(user("test-renter").roles("RENTER")).with(csrf()))
+                .andExpect(status().isServiceUnavailable());
+        assertThat(jdbc.sql("SELECT booking_status FROM reservation_holds WHERE quote_id = ?")
+                .param(booking).query(String.class).single()).isEqualTo("CONFIRMED");
+        assertThat(jdbc.sql("SELECT count(*) FROM payment_refunds WHERE booking_id = ?")
+                .param(booking).query(Long.class).single()).isZero();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void cancellationRetriesAfterListingLockTimeout() throws Exception {
+        captureBooking();
+        try (var connection = dataSource.getConnection();
+             var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("SELECT id FROM listings WHERE id = ? FOR UPDATE")) {
+                lock.setObject(1, listing);
+                try (var rows = lock.executeQuery()) {
+                    assertThat(rows.next()).isTrue();
+                }
+            }
+            var started = new java.util.concurrent.CountDownLatch(1);
+            var cancel = executor.submit(() -> {
+                started.countDown();
+                mvc.perform(put("/api/renter/bookings/{id}/cancellation", booking)
+                                .with(user("test-renter").roles("RENTER")).with(csrf()))
+                        .andExpect(status().isOk());
+                return null;
+            });
+            assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            try {
+                // Hold the listing past one lock_timeout, but release within the retry budget.
+                Thread.sleep(2300);
+            } finally {
+                connection.commit();
+            }
+            cancel.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertThat(refundStatus()).isEqualTo("PENDING");
+    }
+
+    private void captureBooking() throws Exception {
+        startCheckout();
+        runNext();
+        fixture.state = "WAITING_FOR_CONFIRMATION";
+        notify(fixture.notification(fixture.state));
+        runNext();
+        runNext();
+    }
+
+    private String refundStatus() {
+        return jdbc.sql("SELECT status FROM payment_refunds WHERE booking_id = ?").param(booking).query(String.class).single();
     }
 
     private void startCheckout() throws Exception {

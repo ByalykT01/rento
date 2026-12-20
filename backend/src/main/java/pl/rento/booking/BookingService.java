@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,6 +17,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.dao.DataAccessException;
 import org.springframework.web.server.ResponseStatusException;
 
 import pl.rento.inventory.StayAdmission;
@@ -28,13 +33,15 @@ class BookingService {
 
     private final List<RefundProvider> refundProviders;
     private final boolean providerCancellationEnabled;
+    private final TransactionTemplate transactions;
 
     BookingService(JdbcClient jdbc, ApplicationEventPublisher events, List<RefundProvider> refundProviders,
-                   @Value("${rento.provider.cancellation.enabled:false}") boolean providerCancellationEnabled) {
+                   PlatformTransactionManager transactionManager, @Value("${rento.provider.cancellation.enabled:false}") boolean providerCancellationEnabled) {
         this.jdbc = jdbc;
         this.events = events;
         this.refundProviders = refundProviders;
         this.providerCancellationEnabled = providerCancellationEnabled;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     private static final String SELECT_BOOKING = """
@@ -111,8 +118,30 @@ class BookingService {
         return jdbc.sql(SELECT_BOOKING + " AND h.quote_id = ?").params(username, id).query(this::bookingRow).single();
     }
 
-    @Transactional
     public Booking cancel(Principal renter, UUID id) {
+        boolean nested = TransactionSynchronizationManager.isActualTransactionActive();
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return transactions.execute(transaction -> cancelOnce(renter, id));
+            } catch (DataAccessException failure) {
+                if (!(failure.getMostSpecificCause() instanceof SQLException sql)) throw failure;
+                String state = sql.getSQLState();
+                if (!"40P01".equals(state) && !"40001".equals(state) && !"55P03".equals(state)) throw failure;
+                if (nested || attempt == 3) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Cancellation temporarily unavailable", failure);
+                }
+                try {
+                    Thread.sleep(ThreadLocalRandom.current().nextLong(20, 100));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Cancellation interrupted", interrupted);
+                }
+            }
+        }
+    }
+
+    private Booking cancelOnce(Principal renter, UUID id) {
+        jdbc.sql("SET LOCAL lock_timeout = '2s'").update();
         String username = renter.getName();
         jdbc.sql("""
                 SELECT l.id FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
@@ -121,13 +150,22 @@ class BookingService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var booking = bookingForUpdate(username, id);
         if (booking.status() == BookingStatus.CANCELLED) return booking;
+        if (booking.checkoutMode() == CheckoutMode.PROVIDER) {
+            jdbc.sql("SELECT booking_id FROM payment_attempts WHERE booking_id = ? FOR UPDATE")
+                    .param(id).query(UUID.class).optional();
+            booking = bookingForUpdate(username, id);
+        }
         if (!booking.isCancellable()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only confirmed bookings before check-in day can be cancelled");
         }
 
         if (booking.checkoutMode() == CheckoutMode.PROVIDER) createRefund(booking);
         jdbc.sql("UPDATE reservation_holds SET booking_status = 'CANCELLED' WHERE quote_id = ?").param(id).update();
-        jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(id).update();
+        // V15 enforces the composite foreign key for the hold's unit and dates.
+        int released = jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(id).update();
+        if (released != 1) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Booking inventory could not be verified");
+        }
         return bookingForUpdate(username, id);
     }
 
