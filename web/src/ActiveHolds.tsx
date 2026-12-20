@@ -45,7 +45,7 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
       if (!isSuccess(response.status)) throw new Error('Could not load your bookings.')
       return response.data
     },
-    refetchInterval: query => query.state.data?.some(row => row.status === 'CAPTURE_PENDING') ? 1000 : false,
+    refetchInterval: query => query.state.data?.some(row => row.status === 'CAPTURE_PENDING' || row.refund?.status === 'PENDING') ? 1000 : false,
   })
   const checkout = useMutation({
     mutationFn: async ({ id, outcome }: { id: string } & DemoPayment) => {
@@ -81,7 +81,7 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
   })
 
   function cancelBooking(booking: Booking) {
-    if (window.confirm(`Cancel your booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}?`)) {
+    if (window.confirm(`Cancel your booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}?${booking.checkoutMode === 'PROVIDER' ? ` A full refund of ${amount(booking)} will be requested.` : ''}`)) {
       cancellation.mutate(booking.id)
     }
   }
@@ -107,6 +107,7 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
       <li key={booking.id}>
         {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {booking.checkoutMode === 'DEMO' && booking.status === 'CAPTURE_PENDING'
           ? 'Processing demo payment…' : bookingLabels[booking.status]}
+        {booking.refund && <span> · Refund {amount(booking.refund)} · {({ PENDING: 'Pending', REFUNDED: 'Refunded', REVIEW: 'Under review' })[booking.refund.status]}</span>}
         {booking.status === 'CONFIRMED' && <BookingLocation key={booking.id} id={booking.id} username={username} />}
         {booking.cancellable && <>{' '}<Button type="button" variant="subtle" color="red" disabled={cancellation.isPending}
           aria-label={`Cancel booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}`}
