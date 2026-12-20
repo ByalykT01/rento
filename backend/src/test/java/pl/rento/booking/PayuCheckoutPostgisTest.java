@@ -82,6 +82,7 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         if (fixture != null) fixture.close();
         jdbc.sql("DELETE FROM payment_events WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM payment_operations WHERE booking_id = ?").param(booking).update();
+        jdbc.sql("DELETE FROM refund_review_actions WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM payment_refunds WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM payment_attempts WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM reservation_holds WHERE unit_id = ?").param(listing).update();
@@ -436,6 +437,29 @@ public class PayuCheckoutPostgisTest extends AbstractTestNGSpringContextTests {
         assertThat(processRefund()).isTrue();
         assertThat(fixture.refundSubmissions).isOne();
         assertThat(refundStatus()).isEqualTo("PENDING");
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void auditedUnsentRecoveryAllowsFirstSubmissionButRefusesUncertainRetry() throws Exception {
+        cancelCapturedBooking();
+        var claim = refundWork.claim(provider).orElseThrow();
+        jdbc.sql("UPDATE payment_refunds SET failures = 19 WHERE booking_id = ?").param(booking).update();
+        refundWork.retry(claim);
+        assertThat(refundStatus()).isEqualTo("REVIEW");
+        assertThat(RefundReviewFixture.resume(jdbc, booking, "submit_unsent")).isOne();
+        assertThat(processRefund()).isTrue();
+        assertThat(fixture.refundSubmissions).isOne();
+        makeRefundDue();
+        claim = refundWork.claim(provider).orElseThrow();
+        refundWork.review(claim, "Operator required");
+        assertThat(RefundReviewFixture.resume(jdbc, booking, "submit_unsent")).isZero();
+        assertThat(RefundReviewFixture.resume(jdbc, booking, "retrieve")).isOne();
+        fixture.refundState = "FINALIZED";
+        assertThat(processRefund()).isTrue();
+        assertThat(refundStatus()).isEqualTo("REFUNDED");
+        assertThat(fixture.refundSubmissions).isOne();
+        assertThat(jdbc.sql("SELECT action FROM refund_review_actions WHERE booking_id = ? ORDER BY id")
+                .param(booking).query(String.class).list()).containsExactly("submit_unsent", "retrieve");
     }
 
     @Test(groups = {"integration", "regression"})
