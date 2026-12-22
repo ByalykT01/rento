@@ -49,7 +49,7 @@ class BookingService {
                    h.nightly_rate_grosz::bigint * (h.check_out - h.check_in) AS total_grosz,
                    h.booking_status AS status, h.checkout_mode,
                    p.provider, p.provider_account, p.status AS payment_status,
-                   r.status AS refund_status, r.total_grosz AS refund_total
+                   r.status AS refund_status, r.total_grosz AS refund_total, r.purpose AS refund_purpose
 
             FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
             LEFT JOIN payment_attempts p ON p.booking_id = h.quote_id
@@ -195,7 +195,7 @@ class BookingService {
                     && provider.account().equals(providerAccount)));
         boolean cancellable = supported && status == BookingStatus.CONFIRMED && checkIn.isAfter(StayAdmission.today());
         String refundStatus = row.getString("refund_status");
-        var refund = refundStatus == null ? null : new RefundSummary(refundStatus, row.getString("currency"), row.getLong("refund_total"));
+        var refund = refundStatus == null ? null : new RefundSummary(refundStatus, row.getString("currency"), row.getLong("refund_total"), row.getString("refund_purpose"));
         return new Booking(row.getObject("id", UUID.class), row.getString("title"), checkIn,
                 row.getObject("check_out", LocalDate.class), row.getString("currency"), row.getLong("total_grosz"),
                 status, mode, cancellable, refund);
@@ -242,5 +242,5 @@ class BookingService {
                    @JsonInclude(JsonInclude.Include.NON_NULL) RefundSummary refund) {
         public boolean isCancellable() { return cancellable; }
     }
-    record RefundSummary(String status, String currency, long totalGrosz) {}
+    record RefundSummary(String status, String currency, long totalGrosz, String purpose) {}
 }

@@ -45,16 +45,16 @@ final class PayuWebhookVerifier {
             PayuPaymentProvider.required(refund, "status");
             return new Notice(account, eventId, PayuPaymentProvider.orderId(PayuPaymentProvider.required(root, "orderId")),
                     PayuPaymentProvider.bookingId(PayuPaymentProvider.required(root, "extOrderId")),
-                    UUID.fromString(PayuPaymentProvider.required(refund, "extRefundId")));
+                    UUID.fromString(PayuPaymentProvider.required(refund, "extRefundId")), false);
         }
         var order = root.path("order");
         if (!account.equals(PayuPaymentProvider.required(order, "merchantPosId"))) {
             throw new IllegalArgumentException("PayU account mismatch");
         }
-        PayuPaymentProvider.required(order, "status");
+        boolean captureHint = "COMPLETED".equals(PayuPaymentProvider.required(order, "status"));
         String id = PayuPaymentProvider.orderId(PayuPaymentProvider.required(order, "orderId"));
         UUID booking = PayuPaymentProvider.bookingId(PayuPaymentProvider.required(order, "extOrderId"));
-        return new Notice(account, eventId, id, booking, null);
+        return new Notice(account, eventId, id, booking, null, captureHint);
     }
 
     private static MessageDigest digest(String algorithm) {
@@ -65,5 +65,5 @@ final class PayuWebhookVerifier {
         }
     }
 
-    record Notice(String account, String eventId, String intentId, UUID bookingId, UUID refundId) {}
+    record Notice(String account, String eventId, String intentId, UUID bookingId, UUID refundId, boolean captureHint) {}
 }

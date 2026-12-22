@@ -184,12 +184,12 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         var snapshot = provider.create(new PaymentProvider.CreateRequest(old.operationKey(), booking, "PLN", 50000, "127.0.0.1"));
         jdbc.sql("UPDATE payment_operations SET lease_until = clock_timestamp() WHERE booking_id = ?")
                 .param(booking).update();
-        work.resolve(old, snapshot, provider.hostedCheckout());
+        work.resolve(old, snapshot, provider.hostedCheckout(), false);
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CREATING);
         var replacement = work.claim(provider).orElseThrow();
-        work.resolve(old, snapshot, provider.hostedCheckout());
+        work.resolve(old, snapshot, provider.hostedCheckout(), false);
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CREATING);
-        work.resolve(replacement, snapshot, provider.hostedCheckout());
+        work.resolve(replacement, snapshot, provider.hostedCheckout(), false);
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.AWAITING_AUTHORIZATION);
     }
 
@@ -313,7 +313,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         var waiting = provider.retrieve(claim.providerIntentId());
         provider.setState(claim.providerIntentId(), PaymentProvider.State.AUTHORIZED);
         notifications.receive(provider.name(), provider.account(), "approved-" + booking, claim.providerIntentId());
-        work.resolve(claim, waiting, provider.hostedCheckout());
+        work.resolve(claim, waiting, provider.hostedCheckout(), false);
         runNext();
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURE_PENDING);
     }

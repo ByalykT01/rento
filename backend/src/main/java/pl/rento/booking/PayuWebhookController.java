@@ -33,7 +33,7 @@ class PayuWebhookController {
         if (notice.refundId() != null) {
             notifications.receiveRefund(notice);
         } else {
-            notifications.receive("payu", notice.account(), notice.eventId(), notice.intentId(), notice.bookingId());
+            notifications.receiveOrder(notice);
         }
     }
 }

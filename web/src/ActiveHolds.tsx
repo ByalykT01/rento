@@ -106,7 +106,7 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
     {!!bookings.data?.length && <section aria-live="polite"><h2>Your bookings</h2><ul>{bookings.data.map(booking => (
       <li key={booking.id}>
         {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {booking.checkoutMode === 'DEMO' && booking.status === 'CAPTURE_PENDING'
-          ? 'Processing demo payment…' : bookingLabels[booking.status]}
+          ? 'Processing demo payment…' : booking.refund?.purpose === 'FAILED_BOOKING' ? 'Booking could not be fulfilled' : bookingLabels[booking.status]}
         {booking.refund && <span> · Refund {amount(booking.refund)} · {({ PENDING: 'Pending', REFUNDED: 'Refunded', REVIEW: 'Under review' })[booking.refund.status]}</span>}
         {booking.status === 'CONFIRMED' && <BookingLocation key={booking.id} id={booking.id} username={username} />}
         {booking.cancellable && <>{' '}<Button type="button" variant="subtle" color="red" disabled={cancellation.isPending}

@@ -96,9 +96,12 @@ public class CheckoutModeUpgradePostgisTest extends AbstractTestNGSpringContextT
                             VALUES (?, ?, 'payu', 'pos', 'captured-order', 'PLN', 50000, 'existing-refund', 2)
                             """).params(confirmed, UUID.randomUUID()).update();
                     assertThat(flywayAt(schema, "30").migrate().migrationsExecuted).isEqualTo(1);
+                    assertThat(flywayAt(schema, "31").migrate().migrationsExecuted).isEqualTo(1);
+                    assertThat(db.sql("SELECT capture_hint FROM payment_events WHERE booking_id = ?")
+                            .param(held).query(Boolean.class).single()).isFalse();
                     assertThat(db.sql("""
                             SELECT submitted_at IS NOT NULL AND reconciliation_started_at = created_at
-                                AND attempts = 2 AND reason = 'Booking cancellation'
+                                AND attempts = 2 AND reason = 'Booking cancellation' AND purpose = 'CANCELLATION'
                             FROM payment_refunds WHERE booking_id = ?
                             """).param(confirmed).query(Boolean.class).single()).isTrue();
                     assertThat(db.sql("SELECT status FROM payment_attempts WHERE booking_id = ?")

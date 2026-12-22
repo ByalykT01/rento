@@ -43,18 +43,9 @@ public class ProviderRestartSmokeIT {
 
     @Test(groups = "smoke")
     public void capturedPaymentSurvivesProcessDeathAndBrowserRefresh() throws Exception {
-        String schema = "provider_restart_" + UUID.randomUUID().toString().replace("-", "");
-        String dbUrl = System.getenv("RENTO_TEST_DB_URL");
-        assertThat(dbUrl).isNotBlank();
-        String scopedUrl = dbUrl + (dbUrl.contains("?") ? "&" : "?") + "currentSchema=" + schema + ",public";
-        var jdbc = database(scopedUrl);
-        var roster = Files.createTempFile("rento-provider-test-accounts-", ".txt");
-        String hash = new BCryptPasswordEncoder().encode(PASSWORD);
-        Files.writeString(roster, "OWNER " + OWNER + " {bcrypt}" + hash + "\nRENTER " + RENTER
-                + " {bcrypt}" + hash + "\nRENTER " + OTHER + " {bcrypt}" + hash + "\n");
-        Path web = Path.of(System.getProperty("rento.provider.smoke.web", "../web/dist")).toAbsolutePath();
-        assertThat(web.resolve("index.html")).exists();
-        try (var provider = new FakePaymentServer()) {
+        try (var environment = RestartEnvironment.create("provider_restart_");
+             var provider = new FakePaymentServer()) {
+            var jdbc = environment.jdbc();
             UUID booking;
             String competing;
             UUID listing;
@@ -62,7 +53,7 @@ public class ProviderRestartSmokeIT {
             String until = StayAdmission.today().plusDays(9).toString();
             Map<String, String> dates = Map.of("checkIn", from, "checkOut", until);
 
-            try (var app = start(scopedUrl, schema, roster, web, provider.url(), "before")) {
+            try (var app = environment.start(provider.url(), "before")) {
                 listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
                 jdbc.sql("""
                         UPDATE listings SET private_address = 'Fictional 9, Warsaw',
@@ -98,7 +89,7 @@ public class ProviderRestartSmokeIT {
                     WHERE booking_id = ? AND kind = 'CAPTURE'
                     """).param(booking).update();
 
-            try (var app = start(scopedUrl, schema, roster, web, provider.url(), "after")) {
+            try (var app = environment.start(provider.url(), "after")) {
                 var browser = browser(app.url());
                 try {
                     signIn(browser);
@@ -152,7 +143,7 @@ public class ProviderRestartSmokeIT {
                         reconciliation_started_at = clock_timestamp() - interval '2 days' WHERE booking_id = ?
                     """)
                     .param(booking).update();
-            try (var app = start(scopedUrl, schema, roster, web, provider.url(), "refund-after")) {
+            try (var app = environment.start(provider.url(), "refund-after")) {
                 var browser = browser(app.url());
                 try {
                     signIn(browser);
@@ -175,9 +166,92 @@ public class ProviderRestartSmokeIT {
                     browser.close();
                 }
             }
-        } finally {
-            database(dbUrl).sql("DROP SCHEMA IF EXISTS " + schema + " CASCADE").update();
-            Files.deleteIfExists(roster);
+        }
+    }
+
+    @Test(groups = "smoke")
+    public void exceptionalCaptureRefundSurvivesProcessDeath() throws Exception {
+        try (var environment = RestartEnvironment.create("exception_restart_");
+             var provider = new FakePaymentServer()) {
+            var jdbc = environment.jdbc();
+            UUID booking;
+            try (var app = environment.start(provider.url(), "exception-before")) {
+                UUID listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
+                var dates = Map.of("checkIn", StayAdmission.today().plusDays(7).toString(),
+                        "checkOut", StayAdmission.today().plusDays(9).toString());
+                booking = UUID.fromString(quote(app.url(), listing, dates));
+                var renter = signIn(app.url(), RENTER, "renter");
+                renter.request().put("/api/renter/holds/{id}", booking).then().statusCode(200);
+                var browser = browser(app.url());
+                try {
+                    signIn(browser);
+                    browser.$$("button").findBy(exactText("Start checkout")).click();
+                    await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
+                    provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.CAPTURED);
+                    assertThat(provider.awaitRefund()).isTrue();
+                    browser.refresh();
+                    browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
+                            .shouldHave(text("Booking could not be fulfilled"), text("Refund"), text("Pending"));
+                    renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
+                    assertThat(provider.ledger.captureCount()).isZero();
+                    app.kill();
+                } finally {
+                    browser.close();
+                }
+            }
+            provider.releaseRefundResponse();
+            jdbc.sql("UPDATE payment_refunds SET lease_until = clock_timestamp(), next_run_at = clock_timestamp() WHERE booking_id = ?")
+                    .param(booking).update();
+            try (var app = environment.start(provider.url(), "exception-after")) {
+                var browser = browser(app.url());
+                try {
+                    signIn(browser);
+                    browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
+                            .shouldHave(text("Booking could not be fulfilled"), text("Refunded"));
+                    assertThat(provider.refundCount()).isOne();
+                } finally {
+                    browser.close();
+                }
+            }
+        }
+    }
+
+    private record RestartEnvironment(String dbUrl, String scopedUrl, String schema, Path roster, Path web)
+            implements AutoCloseable {
+        static RestartEnvironment create(String schemaPrefix) throws IOException {
+            String schema = schemaPrefix + UUID.randomUUID().toString().replace("-", "");
+            String dbUrl = System.getenv("RENTO_TEST_DB_URL");
+            assertThat(dbUrl).isNotBlank();
+            String scopedUrl = dbUrl + (dbUrl.contains("?") ? "&" : "?") + "currentSchema=" + schema + ",public";
+            Path web = Path.of(System.getProperty("rento.provider.smoke.web", "../web/dist")).toAbsolutePath();
+            assertThat(web.resolve("index.html")).exists();
+            String hash = new BCryptPasswordEncoder().encode(PASSWORD);
+            Path roster = Files.createTempFile("rento-provider-test-accounts-", ".txt");
+            try {
+                Files.writeString(roster, "OWNER " + OWNER + " {bcrypt}" + hash + "\nRENTER " + RENTER
+                        + " {bcrypt}" + hash + "\nRENTER " + OTHER + " {bcrypt}" + hash + "\n");
+                return new RestartEnvironment(dbUrl, scopedUrl, schema, roster, web);
+            } catch (IOException failure) {
+                Files.deleteIfExists(roster);
+                throw failure;
+            }
+        }
+
+        JdbcClient jdbc() {
+            return database(scopedUrl);
+        }
+
+        App start(String provider, String phase) throws IOException {
+            return ProviderRestartSmokeIT.start(scopedUrl, schema, roster, web, provider, phase);
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                database(dbUrl).sql("DROP SCHEMA IF EXISTS " + schema + " CASCADE").update();
+            } finally {
+                Files.deleteIfExists(roster);
+            }
         }
     }
 

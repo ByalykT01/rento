@@ -51,14 +51,15 @@ class PaymentWork {
     }
 
     @Transactional
-    public void resolve(Claim claim, PaymentProvider.Snapshot snapshot, boolean hostedCheckout) {
+    public void resolve(Claim claim, PaymentProvider.Snapshot snapshot, boolean hostedCheckout, boolean canRefund) {
         UUID id = claim.bookingId();
         String publication = jdbc.sql("""
                 SELECT l.status FROM reservation_holds h JOIN listings l ON l.id = h.unit_id
                 WHERE h.quote_id = ? FOR UPDATE OF l
                 """).param(id).query(String.class).single();
         var hold = jdbc.sql("""
-                SELECT booking_status, checkout_mode, check_in, expires_at
+                SELECT booking_status, checkout_mode, check_in, expires_at, currency,
+                       nightly_rate_grosz::bigint * (check_out - check_in) AS total_grosz
                 FROM reservation_holds WHERE quote_id = ? FOR UPDATE
                 """).param(id).query(Hold.class).single();
         String intent = jdbc.sql("SELECT coalesce(provider_intent_id, '') FROM payment_attempts WHERE booking_id = ? FOR UPDATE")
@@ -77,8 +78,24 @@ class PaymentWork {
         if (!lease.get().isAfter(now)) return;
 
         if (hold.checkoutMode() != CheckoutMode.PROVIDER || !claim.matches(snapshot)
+                || claim.totalGrosz() != hold.totalGrosz() || !claim.currency().equals(hold.currency())
                 || (!intent.isEmpty() && !intent.equals(snapshot.intentId()))) {
             review(claim, "Provider result or checkout mode mismatch");
+            return;
+        }
+
+        if (claim.kind() == Kind.RECONCILE && intent.isEmpty()
+                && !notifiedIntents(claim).equals(List.of(snapshot.intentId()))) {
+            review(claim, "Reconciliation requires one authenticated order reference");
+            return;
+        }
+
+        boolean exceptionalCapture = snapshot.state() == PaymentProvider.State.CAPTURED
+                && ("HELD".equals(hold.bookingStatus())
+                    || ("CAPTURE_PENDING".equals(hold.bookingStatus()) && !calendar)
+                    || "PAYMENT_FAILED".equals(hold.bookingStatus()));
+        if (exceptionalCapture && canRefund) {
+            compensateCapture(claim, snapshot);
             return;
         }
 
@@ -102,7 +119,28 @@ class PaymentWork {
             }
             case CAPTURE -> resolveCapture(claim, snapshot.state(), hold.bookingStatus(), calendar);
             case VOID -> resolveVoid(claim, snapshot.state(), hold.bookingStatus());
+            case RECONCILE -> review(claim, "No verified exceptional capture");
         }
+    }
+
+    private void compensateCapture(Claim claim, PaymentProvider.Snapshot snapshot) {
+        UUID id = claim.bookingId();
+        // Keep verified capture evidence and the refund obligation in the same transaction.
+        jdbc.sql("""
+                UPDATE payment_attempts SET provider_intent_id = ?, status = 'CAPTURED',
+                    checkout_url = NULL, customer_ip = NULL WHERE booking_id = ?
+                """).params(snapshot.intentId(), id).update();
+        jdbc.sql("""
+                INSERT INTO payment_refunds (booking_id, external_id, provider, provider_account,
+                    provider_intent_id, currency, total_grosz, purpose, reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'FAILED_BOOKING', 'Booking could not be fulfilled')
+                """).params(id, UUID.randomUUID(), claim.provider(), claim.providerAccount(),
+                snapshot.intentId(), claim.currency(), claim.totalGrosz()).update();
+        releaseFailedBooking(id);
+        jdbc.sql("""
+                UPDATE payment_operations SET completed_at = clock_timestamp(), claim_token = NULL, lease_until = NULL
+                WHERE booking_id = ? AND completed_at IS NULL
+                """).param(id).update();
     }
 
     private void checkAuthorization(Claim claim, PaymentProvider.State state, boolean eligible, OffsetDateTime now) {
@@ -169,10 +207,29 @@ class PaymentWork {
 
     private void fail(Claim claim, PaymentAttempts.Status status) {
         UUID id = claim.bookingId();
-        jdbc.sql("UPDATE reservation_holds SET booking_status = 'PAYMENT_FAILED' WHERE quote_id = ?").param(id).update();
-        jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(id).update();
+        releaseFailedBooking(id);
         setStatus(id, status);
         complete(claim);
+        enqueueLateCapture(jdbc, id);
+    }
+
+    private void releaseFailedBooking(UUID id) {
+        jdbc.sql("UPDATE reservation_holds SET booking_status = 'PAYMENT_FAILED' WHERE quote_id = ?").param(id).update();
+        jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(id).update();
+    }
+
+    static void enqueueLateCapture(JdbcClient jdbc, UUID id) {
+        jdbc.sql("""
+                INSERT INTO payment_operations (booking_id, kind)
+                SELECT p.booking_id, 'RECONCILE' FROM payment_attempts p JOIN reservation_holds h ON h.quote_id = p.booking_id
+                WHERE p.booking_id = ? AND h.checkout_mode = 'PROVIDER' AND h.booking_status = 'PAYMENT_FAILED'
+                  AND p.provider_intent_id IS NOT NULL AND p.status <> 'CAPTURED'
+                  AND EXISTS (SELECT 1 FROM payment_events e WHERE e.booking_id = p.booking_id
+                      AND e.provider = p.provider AND e.provider_account = p.provider_account
+                      AND e.provider_intent_id = p.provider_intent_id AND e.capture_hint)
+                  AND NOT EXISTS (SELECT 1 FROM payment_refunds WHERE booking_id = p.booking_id)
+                ON CONFLICT DO NOTHING
+                """).param(id).update();
     }
 
     private void setStatus(UUID id, PaymentAttempts.Status status) {
@@ -269,7 +326,7 @@ class PaymentWork {
                 """).params(reason, claim.bookingId(), claim.kind().name(), claim.claimToken()).update();
     }
 
-    enum Kind { CREATE, CHECK, CAPTURE, VOID }
+    enum Kind { CREATE, CHECK, CAPTURE, VOID, RECONCILE }
 
     record Claim(UUID bookingId, Kind kind, UUID claimToken, OffsetDateTime firstClaimedAt,
                  String providerAccount, String providerIntentId, String currency,
@@ -288,5 +345,5 @@ class PaymentWork {
         }
     }
 
-    private record Hold(String bookingStatus, CheckoutMode checkoutMode, LocalDate checkIn, OffsetDateTime expiresAt) {}
+    private record Hold(String bookingStatus, CheckoutMode checkoutMode, LocalDate checkIn, OffsetDateTime expiresAt, String currency, long totalGrosz) {}
 }

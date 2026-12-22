@@ -32,7 +32,9 @@ class PaymentWorker {
         var next = work.claim(adapter);
         if (next.isEmpty()) return false;
         var claim = next.get();
-        var known = claim.kind() == PaymentWork.Kind.CREATE ? work.notifiedIntents(claim) : List.<String>of();
+        boolean needsOrderReference = claim.kind() == PaymentWork.Kind.CREATE
+                || (claim.kind() == PaymentWork.Kind.RECONCILE && claim.providerIntentId() == null);
+        var known = needsOrderReference ? work.notifiedIntents(claim) : List.<String>of();
         PaymentProvider.Snapshot result;
         try {
             result = providerResult(adapter, claim, known);
@@ -41,7 +43,7 @@ class PaymentWorker {
             work.retryProviderFailure(claim, !known.isEmpty());
             return true;
         }
-        if (result != null) work.resolve(claim, result, adapter.hostedCheckout());
+        if (result != null) work.resolve(claim, result, adapter.hostedCheckout(), adapter instanceof RefundProvider);
         return true;
     }
 
@@ -55,6 +57,13 @@ class PaymentWorker {
             if (!safeToRetry(adapter, claim)) return null;
             return adapter.create(new PaymentProvider.CreateRequest(claim.operationKey(), claim.bookingId(),
                     claim.currency(), claim.totalGrosz(), claim.customerIp()));
+        }
+        if (claim.kind() == PaymentWork.Kind.RECONCILE && claim.providerIntentId() == null) {
+            if (known.size() != 1) {
+                work.review(claim, "Reconciliation requires one authenticated order reference");
+                return null;
+            }
+            return adapter.retrieve(known.getFirst());
         }
         var state = adapter.retrieve(claim.providerIntentId());
         if (!claim.matches(state)) {

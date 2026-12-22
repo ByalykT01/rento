@@ -840,6 +840,11 @@ export interface components {
         };
         RefundSummary: {
             /**
+             * @description The reason a full refund is owed.
+             * @enum {unknown}
+             */
+            purpose: "CANCELLATION" | "FAILED_BOOKING";
+            /**
              * @description Pending reconciliation, verified finalized refund, or an obligation requiring operator review.
              * @enum {unknown}
              */

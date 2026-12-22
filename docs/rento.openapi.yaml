@@ -1196,8 +1196,11 @@ components:
               $ref: '#/components/schemas/RefundSummary'
     RefundSummary:
       type: object
-      required: [status, currency, totalGrosz]
+      required: [status, currency, totalGrosz, purpose]
       properties:
+        purpose:
+          enum: [CANCELLATION, FAILED_BOOKING]
+          description: The reason a full refund is owed.
         status:
           enum: [PENDING, REFUNDED, REVIEW]
           description: Pending reconciliation, verified finalized refund, or an obligation requiring operator review.
