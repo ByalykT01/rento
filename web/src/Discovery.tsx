@@ -1,5 +1,5 @@
 import { api, isSuccess } from './api'
-import { Alert, Button } from '@mantine/core'
+import { Alert, Button, Card, Grid, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { propertyDay } from './propertyDay'
 import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type SubmitEvent } from 'react'
@@ -78,16 +78,17 @@ export function Discovery() {
   }
 
   return (
-    <section className={showMap ? 'discovery with-map' : 'discovery'} aria-label="Find a rental">
-      <form className="discovery-dates" aria-label="Stay dates" onSubmit={applyDates}
-        onReset={clearDates}>
-        <DatePickerInput name="checkIn" label="Check-in" placeholder="Select date" minDate={propertyDay()} maxDate="9999-12-31" withAsterisk
-          value={checkIn} onChange={setCheckIn} />
-        <DatePickerInput name="checkOut" label="Checkout" placeholder="Select date" maxDate="9999-12-31" withAsterisk
-          value={checkOut} onChange={setCheckOut} />
-        <Button type="submit">Search dates</Button>
-        <Button variant="default" type="reset">Clear dates</Button>
-        {dateError && <Alert color="red" className="discovery-date-error">Choose check-in today or later in Warsaw and a later checkout date.</Alert>}
+    <Stack component="section" gap="xl" aria-label="Find a rental">
+      <form aria-label="Stay dates" onSubmit={applyDates} onReset={clearDates}>
+        <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm" className="discovery-dates">
+          <DatePickerInput name="checkIn" label="Check-in" placeholder="Select date" minDate={propertyDay()} maxDate="9999-12-31" withAsterisk
+            value={checkIn} onChange={setCheckIn} />
+          <DatePickerInput name="checkOut" label="Checkout" placeholder="Select date" maxDate="9999-12-31" withAsterisk
+            value={checkOut} onChange={setCheckOut} />
+          <Button type="submit">Search dates</Button>
+          <Button variant="default" type="reset">Clear dates</Button>
+          {dateError && <Alert color="red" className="discovery-date-error">Choose check-in today or later in Warsaw and a later checkout date.</Alert>}
+        </SimpleGrid>
       </form>
       {narrow && !mapUnavailable && <Button variant="default"
         onClick={() => {
@@ -96,32 +97,36 @@ export function Discovery() {
         }}>
         {mobileMap ? 'Show list' : 'Show map'}
       </Button>}
-      {showMap && <Suspense fallback={<p role="status">Loading map…</p>}>
-        <RentalMap viewport={viewport} features={features} dates={dates} overview={overview}
-          setOverview={setOverview} setMapUnavailable={setMapUnavailable} />
-      </Suspense>}
-      <div className="rental-results" aria-live="polite">
-        {overview ? <p>Select a cluster or search dates to see rentals in that area.</p> : <>
-          <h2>Rentals in this area{snapshot && <span> ({snapshot.total})</span>}</h2>
-          {mapUnavailable && <p>The map is unavailable. Choose a rental from the list.</p>}
-          {search.isPending && <p>Finding rentals…</p>}
-          {search.isError && !search.isFetchNextPageError && <Alert color="red">Rentals could not be loaded.{' '}
-            <Button variant="subtle" size="sm" onClick={() => void search.refetch()}>Try again</Button>
-          </Alert>}
-          {search.isSuccess && listings.length === 0 && <p>{dates ? 'No rentals available for these dates in this area.' : 'No rentals in this area.'}</p>}
-          {showList && snapshot && snapshot.total > listings.length && <p>Showing {listings.length} of {snapshot.total} rentals.</p>}
-          {showList && listings.length > 0 && <ul>{listings.map(listing => (
-            <li key={listing.id}>
-              <Link to="/listings/$id" params={{ id: listing.id }} search={dates ?? {}}>{listing.title}</Link>
-              {listing.price && <span><strong>{pln.format(listing.price.totalGrosz / 100)}</strong> for {listing.price.nights} {listing.price.nights === 1 ? 'night' : 'nights'}</span>}
-            </li>
-          ))}</ul>}
-          {search.isFetchNextPageError && <Alert color="red">More rentals could not be loaded.</Alert>}
-          {showList && search.hasNextPage && <Button loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>
-            Load more
-          </Button>}
-        </>}
-      </div>
-    </section>
+      <Grid gap="xl" align="flex-start">
+        {showMap && <Grid.Col span={narrow ? 12 : 7} order={narrow ? 1 : 2} className="map-column"><Suspense fallback={<Text role="status">Loading map…</Text>}>
+          <RentalMap viewport={viewport} features={features} dates={dates} overview={overview}
+            setOverview={setOverview} setMapUnavailable={setMapUnavailable} />
+        </Suspense></Grid.Col>}
+        <Grid.Col span={narrow || !showMap ? 12 : 5} order={narrow ? 2 : 1}>
+          <Stack className="rental-results" gap="md" aria-live="polite">
+            {overview ? <Text>Select a cluster or search dates to see rentals in that area.</Text> : <>
+              <Title order={2}>Rentals in this area{snapshot && <Text component="span" inherit c="var(--muted)"> ({snapshot.total})</Text>}</Title>
+              {mapUnavailable && <Text>The map is unavailable. Choose a rental from the list.</Text>}
+              {search.isPending && <Text>Finding rentals…</Text>}
+              {search.isError && !search.isFetchNextPageError && <Alert color="red">Rentals could not be loaded.{' '}
+                <Button variant="subtle" size="sm" onClick={() => void search.refetch()}>Try again</Button>
+              </Alert>}
+              {search.isSuccess && listings.length === 0 && <Text>{dates ? 'No rentals available for these dates in this area.' : 'No rentals in this area.'}</Text>}
+              {showList && snapshot && snapshot.total > listings.length && <Text>Showing {listings.length} of {snapshot.total} rentals.</Text>}
+              {showList && listings.length > 0 && <Stack component="ul" gap="xs" p={0} m={0} style={{ listStyle: 'none' }}>{listings.map(listing => (
+                <Card component="li" key={listing.id} withBorder padding="md">
+                  <Link to="/listings/$id" params={{ id: listing.id }} search={dates ?? {}}>{listing.title}</Link>
+                  {listing.price && <Text size="sm" c="var(--muted)"><Text component="span" inherit fw={700}>{pln.format(listing.price.totalGrosz / 100)}</Text> for {listing.price.nights} {listing.price.nights === 1 ? 'night' : 'nights'}</Text>}
+                </Card>
+              ))}</Stack>}
+              {search.isFetchNextPageError && <Alert color="red">More rentals could not be loaded.</Alert>}
+              {showList && search.hasNextPage && <Button loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>
+                Load more
+              </Button>}
+            </>}
+          </Stack>
+        </Grid.Col>
+      </Grid>
+    </Stack>
   )
 }

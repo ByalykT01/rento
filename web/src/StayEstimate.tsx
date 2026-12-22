@@ -1,5 +1,5 @@
 import { api, isSuccess } from './api'
-import { Alert, Button } from '@mantine/core'
+import { Alert, Anchor, Button, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { propertyDay } from './propertyDay'
 import { useEffect, useState, type SubmitEvent } from 'react'
@@ -77,34 +77,38 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
   }
 
   return (
-    <section aria-labelledby="estimate-heading">
-      <h2 id="estimate-heading">Stay estimate</h2>
-      <form className="discovery-dates" onSubmit={applyDates}>
-        <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" minDate={propertyDay()} maxDate="9999-12-31" withAsterisk
-          defaultValue={pickerDate(checkIn)} onChange={() => setFormState('editing')} />
-        <DatePickerInput label="Checkout" placeholder="Select date" name="checkOut" maxDate="9999-12-31" withAsterisk
-          defaultValue={pickerDate(checkOut)} onChange={() => setFormState('editing')} />
-        <Button type="submit">Estimate stay</Button>
-      </form>
-      {formState === 'invalid' && <Alert color="red">Choose check-in today or later in Warsaw and a later checkout date.</Alert>}
-      <div aria-live="polite">
-        {formState === 'applied' && estimate.isFetching && <p>Checking price and availability…</p>}
-        {formState === 'applied' && estimate.isError && <Alert color="red">Could not load the stay estimate.</Alert>}
-        {formState === 'applied' && estimate.isSuccess && !estimate.isFetching && (
-          typeof estimate.data === 'string'
-            ? <p>{estimate.data}</p>
-            : <p>
-                {estimate.data.nights} {estimate.data.nights === 1 ? 'night' : 'nights'} at {formatGrosz(estimate.data.nightlyRateGrosz)} per night.
-                {' '}<strong>Estimated total {formatGrosz(estimate.data.totalGrosz)}</strong>
-              </p>
+    <Paper component="section" withBorder p="lg" aria-labelledby="estimate-heading">
+      <Stack gap="md">
+        <Title order={2} id="estimate-heading">Stay estimate</Title>
+        <form onSubmit={applyDates}>
+          <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="sm" className="discovery-dates">
+            <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" minDate={propertyDay()} maxDate="9999-12-31" withAsterisk
+              defaultValue={pickerDate(checkIn)} onChange={() => setFormState('editing')} />
+            <DatePickerInput label="Checkout" placeholder="Select date" name="checkOut" maxDate="9999-12-31" withAsterisk
+              defaultValue={pickerDate(checkOut)} onChange={() => setFormState('editing')} />
+            <Button type="submit">Estimate stay</Button>
+          </SimpleGrid>
+        </form>
+        {formState === 'invalid' && <Alert color="red">Choose check-in today or later in Warsaw and a later checkout date.</Alert>}
+        <Stack gap="sm" aria-live="polite">
+          {formState === 'applied' && estimate.isFetching && <Text>Checking price and availability…</Text>}
+          {formState === 'applied' && estimate.isError && <Alert color="red">Could not load the stay estimate.</Alert>}
+          {formState === 'applied' && estimate.isSuccess && !estimate.isFetching && (
+            typeof estimate.data === 'string'
+              ? <Text>{estimate.data}</Text>
+              : <Text>
+                  {estimate.data.nights} {estimate.data.nights === 1 ? 'night' : 'nights'} at {formatGrosz(estimate.data.nightlyRateGrosz)} per night.
+                  {' '}<strong>Estimated total {formatGrosz(estimate.data.totalGrosz)}</strong>
+                </Text>
+          )}
+        </Stack>
+        {formState === 'applied' && checkIn && checkOut && (
+          <StayQuote id={id} checkIn={checkIn} checkOut={checkOut}
+            canRequest={estimate.isSuccess && typeof estimate.data !== 'string'}
+            checkingEstimate={estimate.isFetching} />
         )}
-      </div>
-      {formState === 'applied' && checkIn && checkOut && (
-        <StayQuote id={id} checkIn={checkIn} checkOut={checkOut}
-          canRequest={estimate.isSuccess && typeof estimate.data !== 'string'}
-          checkingEstimate={estimate.isFetching} />
-      )}
-    </section>
+      </Stack>
+    </Paper>
   )
 }
 
@@ -175,25 +179,25 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
           {currentQuote ? 'Get a new quote' : 'Get a price quote'}
         </Button>
       )}
-      <div aria-live="polite">
-        {hold.data && <p>{expiredHoldId === hold.data.quoteId ? 'Your hold has expired.' :
-          `Your dates are held for ${formatGrosz(hold.data.totalGrosz)} until ${new Date(hold.data.expiresAt).toLocaleTimeString()}.`}</p>}
+      <Stack gap="sm" aria-live="polite">
+        {hold.data && <Text>{expiredHoldId === hold.data.quoteId ? 'Your hold has expired.' :
+          `Your dates are held for ${formatGrosz(hold.data.totalGrosz)} until ${new Date(hold.data.expiresAt).toLocaleTimeString()}.`}</Text>}
         {hold.isError && <Alert color="red">{hold.error.message}</Alert>}
-        {hold.data && expiredHoldId !== hold.data.quoteId && <Link to="/trips">Continue to checkout</Link>}
+        {hold.data && expiredHoldId !== hold.data.quoteId && <Anchor component={Link} to="/trips" fw={600}>Continue to checkout</Anchor>}
         {currentQuote && !hold.data && currentQuote.id !== expiredQuoteId && renter && typeof renter === 'object' && (
           <Button type="button" disabled={hold.isPending} onClick={() => hold.mutate(currentQuote)}>Hold dates for 10 minutes</Button>
         )}
-        {currentQuote && renter === 'signed-out' && <p><a href="/login">Sign in as a renter to hold dates</a></p>}
-        {quote.isPending && <p>Requesting a price quote…</p>}
+        {currentQuote && renter === 'signed-out' && <Text><a href="/login">Sign in as a renter to hold dates</a></Text>}
+        {quote.isPending && <Text>Requesting a price quote…</Text>}
         {quote.isError && <Alert color="red">{quote.error.message}</Alert>}
-        {currentQuote && !hold.data && (currentQuote.id === expiredQuoteId ? <p>This quote has expired.</p> : (
-          <p>
+        {currentQuote && !hold.data && (currentQuote.id === expiredQuoteId ? <Text>This quote has expired.</Text> : (
+          <Text>
             <strong>Quoted total {formatGrosz(currentQuote.price.totalGrosz)}</strong>
             {' · '}Expires at {new Date(currentQuote.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.
             {' '}Availability can change.
-          </p>
+          </Text>
         ))}
-      </div>
+      </Stack>
     </>
   )
 }

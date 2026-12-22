@@ -1,4 +1,4 @@
-import { Button } from '@mantine/core'
+import { Box, Button, Group, Text } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import type { components } from './api.generated'
@@ -109,13 +109,13 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
   }, [mapReady, overview, setOverview])
 
   return (
-    <div className="map-panel">
+    <Box className="map-panel">
       <div className="discovery-map" ref={container} aria-label="Rental map" />
-      <div className="map-tools">
+      <Group gap="sm" mt="sm">
         {mapReady && !dates && <Button variant="default" size="sm" aria-pressed={overview}
           onClick={() => setOverview(!overview)}>City overview</Button>}
-        <small>Map detail is limited to parts of Warsaw.</small>
-      </div>
-    </div>
+        <Text size="xs" c="var(--muted)">Map detail is limited to parts of Warsaw.</Text>
+      </Group>
+    </Box>
   )
 }
