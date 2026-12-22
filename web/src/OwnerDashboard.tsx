@@ -1,6 +1,6 @@
 import { useSession } from './session'
 import { api, isSuccess } from './api'
-import { Alert, Button, Fieldset, Textarea, TextInput } from '@mantine/core'
+import { Alert, Button, Fieldset, Textarea, TextInput, Container, Stack, Title, Text } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { useState, type SubmitEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -19,12 +19,14 @@ export function OwnerDashboard() {
   const owner = useSession().data?.owner
 
   return (
-    <main className="owner">
-      <h1>Your listings</h1>
-      {!owner && <p>Owner tools are unavailable.</p>}
-      {owner === 'signed-out' && <a href="/login">Sign in as an owner</a>}
-      {owner && typeof owner !== 'string' && <OwnedListings session={owner} />}
-    </main>
+    <Container className="page-content owner" px={0} size="44rem">
+      <Stack gap="lg">
+        <Title order={1}>Your listings</Title>
+        {!owner && <Text>Owner tools are unavailable.</Text>}
+        {owner === 'signed-out' && <a href="/login">Sign in as an owner</a>}
+        {owner && typeof owner !== 'string' && <OwnedListings session={owner} />}
+      </Stack>
+    </Container>
   )
 }
 
@@ -103,13 +105,13 @@ function OwnedListings({ session }: { session: Session }) {
     <>
       {edit ? (
         <form key={edit.id ?? 'new'} onSubmit={submit}>
-          <h2>{edit.id ? 'Edit draft' : 'New draft'}</h2>
+          <Title order={2}>{edit.id ? 'Edit draft' : 'New draft'}</Title>
           <TextInput label="Title" name="title" defaultValue={edit.draft.title} maxLength={120} required />
           <Textarea label="Description" name="description" defaultValue={edit.draft.description ?? ''} maxLength={4000} rows={3} />
           <TextInput label="Guest capacity" name="maxGuests" type="number" min={1} max={2147483647} defaultValue={edit.draft.maxGuests ?? ''} />
           <TextInput label="Nightly rate (PLN)" name="nightlyRatePln" type="number" min="0.01" max="21474836.47" step="0.01" defaultValue={edit.draft.nightlyRatePln ?? ''} />
           <Fieldset legend="Private location">
-            <p>Optional. Confirmed renters can see this until checkout day. Rento uses the exact pin to place an approximate public pin.</p>
+            <Text>Optional. Confirmed renters can see this until checkout day. Rento uses the exact pin to place an approximate public pin.</Text>
             <TextInput label="Private address" name="privateAddress" maxLength={300}
               defaultValue={edit.draft.privateLocation?.address ?? ''} />
             <TextInput label="Exact longitude" name="exactLongitude" type="number" min={-180} max={180} step="any"
@@ -119,7 +121,7 @@ function OwnedListings({ session }: { session: Session }) {
             {locationError && <Alert color="red">Enter the private address and both exact coordinates.</Alert>}
           </Fieldset>
           <Fieldset legend="Public map location">
-            <p>If you skip the private location, enter an approximate point near the property here.</p>
+            <Text>If you skip the private location, enter an approximate point near the property here.</Text>
             <TextInput label="Longitude" name="longitude" type="number" min={-180} max={180} step="any" defaultValue={edit.draft.longitude ?? ''} />
             <TextInput label="Latitude" name="latitude" type="number" min={-90} max={90} step="any" defaultValue={edit.draft.latitude ?? ''} />
           </Fieldset>
@@ -135,18 +137,18 @@ function OwnedListings({ session }: { session: Session }) {
         }}>New draft</Button>
       )}
       {save.isError && <Alert color="red">{save.error.message}</Alert>}
-      {listings.isPending && <p role="status">Loading your listings…</p>}
+      {listings.isPending && <Text role="status">Loading your listings…</Text>}
       {listings.isError && <Alert color="red">Could not load your listings.</Alert>}
-      {listings.data?.length === 0 && <p>You have no listings yet.</p>}
+      {listings.data?.length === 0 && <Text>You have no listings yet.</Text>}
       {listings.data && listings.data.length > 0 && (
         <ul className="owner-list">
           {listings.data.map(listing => (
             <li key={listing.id}>
-              <h2>{listing.title}</h2>
-              <p>{listing.status === 'DRAFT' ? 'Draft' : 'Published'}</p>
+              <Title order={2}>{listing.title}</Title>
+              <Text>{listing.status === 'DRAFT' ? 'Draft' : 'Published'}</Text>
               {listing.privateLocation && <details>
                 <summary>Private location</summary>
-                <p>{listing.privateLocation.address} · {listing.privateLocation.latitude}, {listing.privateLocation.longitude}</p>
+                <Text>{listing.privateLocation.address} · {listing.privateLocation.latitude}, {listing.privateLocation.longitude}</Text>
               </details>}
               <div className="owner-actions">
                 {listing.status === 'DRAFT'
@@ -229,16 +231,16 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
 
   return (
     <section aria-label="Listing calendar">
-      <h3>Manual blocks</h3>
+      <Title order={3}>Manual blocks</Title>
       <form onSubmit={submit}>
         <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" maxDate="9999-12-31" withAsterisk />
         <DatePickerInput label="Checkout" placeholder="Select date" name="checkOut" maxDate="9999-12-31" withAsterisk />
         <Button type="submit" disabled={change.isPending}>Block dates</Button>
       </form>
       {change.isError && <Alert color="red">{change.error.message}</Alert>}
-      {blocks.isPending && <p role="status">Loading blocked dates…</p>}
+      {blocks.isPending && <Text role="status">Loading blocked dates…</Text>}
       {blocks.isError && <Alert color="red">{blocks.error.message}</Alert>}
-      {blocks.data?.length === 0 && <p>No manual blocks.</p>}
+      {blocks.data?.length === 0 && <Text>No manual blocks.</Text>}
       {blocks.data && blocks.data.length > 0 && (
         <ul>
           {blocks.data.map(block => (
@@ -251,10 +253,10 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
           ))}
         </ul>
       )}
-      <h3>Confirmed bookings</h3>
-      {stays.isPending && <p role="status">Loading confirmed bookings…</p>}
+      <Title order={3}>Confirmed bookings</Title>
+      {stays.isPending && <Text role="status">Loading confirmed bookings…</Text>}
       {stays.isError && <Alert color="red">{stays.error.message}</Alert>}
-      {stays.data?.length === 0 && <p>No confirmed bookings.</p>}
+      {stays.data?.length === 0 && <Text>No confirmed bookings.</Text>}
       {!!stays.data?.length && (
         <ul>
           {stays.data.map(stay => (

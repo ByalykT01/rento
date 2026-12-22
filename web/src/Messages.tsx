@@ -1,5 +1,5 @@
 import { EmptyState } from './PageState'
-import { Alert, Button, Textarea } from '@mantine/core'
+import { Alert, Button, Textarea, Container, Stack, Title, Text } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react'
@@ -31,28 +31,30 @@ export function MessagesPage() {
   const selected = inbox.data?.conversations.find(conversation => conversation.id === conversationId)
 
   return (
-    <main>
-      <h1>Messages</h1>
-      {inbox.isPending && <p role="status">Loading conversations…</p>}
-      {inbox.isError && <Alert color="red">Could not load your conversations.</Alert>}
-      {inbox.data === null && <a href="/login">Sign in to see messages</a>}
-      {inbox.isSuccess && inbox.data && <>
-        {inbox.data.conversations.length === 0 && <EmptyState>You have no conversations yet.</EmptyState>}
-        {inbox.data.conversations.length > 0 && <nav aria-label="Conversations"><ul>
-          {inbox.data.conversations.map(conversation => (
-            <li key={conversation.id}>
-              <Link to="/messages" search={{ conversation: conversation.id }}
-                aria-current={conversation.id === conversationId ? 'page' : undefined}>
-                {conversation.listingTitle} · {conversation.contact}{conversation.hasUnread && ' · Unread'}
-              </Link>
-            </li>
-          ))}
-        </ul></nav>}
-        {conversationId && !selected && !inbox.isFetching && <p>Conversation unavailable.</p>}
-        {selected && <Thread key={`${inbox.data.session.username}:${selected.id}`}
-          conversation={selected} session={inbox.data.session} />}
-      </>}
-    </main>
+    <Container className="page-content" px={0} size="52rem">
+      <Stack gap="lg">
+        <Title order={1}>Messages</Title>
+        {inbox.isPending && <Text role="status">Loading conversations…</Text>}
+        {inbox.isError && <Alert color="red">Could not load your conversations.</Alert>}
+        {inbox.data === null && <a href="/login">Sign in to see messages</a>}
+        {inbox.isSuccess && inbox.data && <>
+          {inbox.data.conversations.length === 0 && <EmptyState>You have no conversations yet.</EmptyState>}
+          {inbox.data.conversations.length > 0 && <nav aria-label="Conversations"><ul>
+            {inbox.data.conversations.map(conversation => (
+              <li key={conversation.id}>
+                <Link to="/messages" search={{ conversation: conversation.id }}
+                  aria-current={conversation.id === conversationId ? 'page' : undefined}>
+                  {conversation.listingTitle} · {conversation.contact}{conversation.hasUnread && ' · Unread'}
+                </Link>
+              </li>
+            ))}
+          </ul></nav>}
+          {conversationId && !selected && !inbox.isFetching && <Text>Conversation unavailable.</Text>}
+          {selected && <Thread key={`${inbox.data.session.username}:${selected.id}`}
+            conversation={selected} session={inbox.data.session} />}
+        </>}
+      </Stack>
+    </Container>
   )
 }
 
@@ -148,10 +150,10 @@ function Thread({ conversation, session }: { conversation: Conversation; session
 
   return (
     <section>
-      <h2>{conversation.listingTitle} · {conversation.contact}</h2>
-      {history.isPending && <p role="status">Loading messages…</p>}
+      <Title order={2}>{conversation.listingTitle} · {conversation.contact}</Title>
+      {history.isPending && <Text role="status">Loading messages…</Text>}
       {history.isError && <Alert color="red">Could not refresh messages.</Alert>}
-      {history.data?.length === 0 && <p>No messages yet.</p>}
+      {history.data?.length === 0 && <Text>No messages yet.</Text>}
       {oldest && oldest.sequence > 1 && <Button variant="default" loading={older.isPending}
         onClick={() => older.mutate(oldest.sequence)}>Load older messages</Button>}
       {older.isError && <Alert color="red">Could not load older messages.</Alert>}
@@ -160,7 +162,7 @@ function Thread({ conversation, session }: { conversation: Conversation; session
           <li key={message.sequence}>
             <strong>{message.own ? 'You' : conversation.contact}</strong>{' · '}
             <time dateTime={message.sentAt}>{new Date(message.sentAt).toLocaleString()}</time>
-            <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.body}</p>
+            <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.body}</Text>
           </li>
         ))}
       </ol>}

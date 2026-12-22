@@ -1,4 +1,4 @@
-import { Alert } from '@mantine/core'
+import { Alert, Container, Stack, Title, Text } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import { api, isSuccess } from './api'
 import { Discovery } from './Discovery'
@@ -14,12 +14,14 @@ export function Home() {
   })
 
   return (
-    <main className="home">
-      <h1>Find a rental in Warsaw</h1>
-      <Discovery />
-      {status.isPending && <p>Checking the service…</p>}
-      {status.isError && <Alert color="red">The service is unavailable.</Alert>}
-      {status.data && <p>Service connected · PostGIS {status.data.postgisVersion}</p>}
-    </main>
+    <Container className="page-content home" px={0} size="80rem">
+      <Stack gap="lg">
+        <Title order={1}>Find a rental in Warsaw</Title>
+        <Discovery />
+        {status.isPending && <Text size="sm" c="var(--muted)">Checking the service…</Text>}
+        {status.isError && <Alert color="red">The service is unavailable.</Alert>}
+        {status.data && <Text size="sm" c="var(--muted)">Service connected · PostGIS {status.data.postgisVersion}</Text>}
+      </Stack>
+    </Container>
   )
 }

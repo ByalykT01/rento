@@ -1,5 +1,5 @@
 import { api, isSuccess } from './api'
-import { Alert, Button } from '@mantine/core'
+import { Alert, Button, Container, Stack, Title, Text } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams, useSearch, useNavigate } from '@tanstack/react-router'
 import { ListingPhotoImage } from './ListingPhotoImage'
@@ -23,25 +23,27 @@ export function ListingPage() {
   const rental = listing.data
 
   return (
-    <main>
-      {listing.isPending && <p role="status">Loading rental…</p>}
-      {listing.isError && <Alert color="red">Rental details could not be loaded.</Alert>}
-      {listing.isSuccess && (rental ? (
-        <article>
-          <h1>{rental.title}</h1>
-          {rental.photos.length > 0 && <ul aria-label="Listing photos" className="listing-photo-grid">
-            {rental.photos.map((photo, index) => <li key={photo.id}>
-              <ListingPhotoImage photo={photo} src={api.listingPhotoUrl(id, photo.id)}
-                alt={`${rental.title}, photo ${index + 1}`} />
-            </li>)}
-          </ul>}
-          {rental.maxGuests !== null && <p>Guest capacity: {rental.maxGuests}</p>}
-          {rental.description && <p>{rental.description}</p>}
-          {rental.ownerContactAvailable && <ContactOwner listingId={id} />}
-          <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={id} checkIn={checkIn} checkOut={checkOut} />
-        </article>
-      ) : <h1>Rental unavailable</h1>)}
-    </main>
+    <Container className="page-content" px={0} size="52rem">
+      <Stack gap="lg">
+        {listing.isPending && <Text role="status">Loading rental…</Text>}
+        {listing.isError && <Alert color="red">Rental details could not be loaded.</Alert>}
+        {listing.isSuccess && (rental ? (
+          <Stack component="article" gap="lg">
+            <Title order={1}>{rental.title}</Title>
+            {rental.photos.length > 0 && <ul aria-label="Listing photos" className="listing-photo-grid">
+              {rental.photos.map((photo, index) => <li key={photo.id}>
+                <ListingPhotoImage photo={photo} src={api.listingPhotoUrl(id, photo.id)}
+                  alt={`${rental.title}, photo ${index + 1}`} />
+              </li>)}
+            </ul>}
+            {rental.maxGuests !== null && <Text>Guest capacity: {rental.maxGuests}</Text>}
+            {rental.description && <Text>{rental.description}</Text>}
+            {rental.ownerContactAvailable && <ContactOwner listingId={id} />}
+            <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={id} checkIn={checkIn} checkOut={checkOut} />
+          </Stack>
+        ) : <Title order={1}>Rental unavailable</Title>)}
+      </Stack>
+    </Container>
   )
 }
 
@@ -62,7 +64,7 @@ function ContactOwner({ listingId }: { listingId: string }) {
     },
   })
 
-  if (renter === 'signed-out') return <p><a href="/login">Sign in to contact the owner</a></p>
+  if (renter === 'signed-out') return <Text><a href="/login">Sign in to contact the owner</a></Text>
   if (!renter) return null
   return (
     <>

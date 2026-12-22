@@ -8,6 +8,13 @@ export const theme = createTheme({
       '#2d9987', '#177f70', '#096558', '#084f46', '#073e37'],
   },
   fontFamily: 'system-ui, sans-serif',
+  headings: {
+    sizes: {
+      h1: { fontSize: 'clamp(1.75rem, 4vw, 2.5rem)', lineHeight: '1.2' },
+      h2: { fontSize: '1.3rem', lineHeight: '1.2' },
+      h3: { fontSize: '1.125rem', lineHeight: '1.3' },
+    },
+  },
   defaultRadius: 'md',
   focusRing: 'auto',
   components: {

@@ -1,3 +1,4 @@
+import { Anchor, AppShell, Container, Group, Text } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Link, Outlet } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -16,24 +17,28 @@ export function Shell() {
   const role = renter ? 'renter' : 'owner'
 
   return (
-    <div style={{ visibility: session.isFetching ? 'hidden' : 'visible' }}>
-      <header className="site-header">
-        <div className="site-bar">
-          <Link className="brand" to="/">Rento</Link>
-          <nav aria-label="Main">
-            <Link to="/" activeOptions={{ exact: true }}>Browse rentals</Link>
-            {renter && !guest && <Link to="/trips">Trips</Link>}
-            {owner && <Link to="/owner">{guest ? 'Owner dashboard' : 'Listings'}</Link>}
-            {username && <Link to="/messages" search={{}}>Messages</Link>}
-          </nav>
-          <div className="account">
-            {username && <><span>Signed in as {username}</span><a href="/logout">Sign out</a></>}
-            {guest && <a href="/login">Sign in as {renter ? 'a renter' : 'an owner'}</a>}
-          </div>
-        </div>
-      </header>
-      <Workspace key={JSON.stringify([role, username])} />
-    </div>
+    <AppShell mode="static" className="app-shell" style={{ visibility: session.isFetching ? 'hidden' : 'visible' }}>
+      <AppShell.Header className="site-header" h="auto">
+        <Container fluid className="site-container" px={0}>
+          <Group className="site-bar" gap="lg">
+            <Anchor component={Link} className="brand" to="/">Rento</Anchor>
+            <Group component="nav" gap="lg" aria-label="Main">
+              <Link to="/" activeOptions={{ exact: true }}>Browse rentals</Link>
+              {renter && !guest && <Link to="/trips">Trips</Link>}
+              {owner && <Link to="/owner">{guest ? 'Owner dashboard' : 'Listings'}</Link>}
+              {username && <Link to="/messages" search={{}}>Messages</Link>}
+            </Group>
+            <Group className="account" gap="md">
+              {username && <><Text size="sm">Signed in as {username}</Text><Anchor href="/logout">Sign out</Anchor></>}
+              {guest && <Anchor href="/login">Sign in as {renter ? 'a renter' : 'an owner'}</Anchor>}
+            </Group>
+          </Group>
+        </Container>
+      </AppShell.Header>
+      <AppShell.Main>
+        <Workspace key={JSON.stringify([role, username])} />
+      </AppShell.Main>
+    </AppShell>
   )
 }
 
