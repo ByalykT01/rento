@@ -28,7 +28,7 @@ run_tlc() {
         -metadir "$work_dir/states-$2" -config "$2.cfg" "$1.tla"
 }
 
-for model in PaymentCheckout ReservationCalendar ListingPhotos Conversations Refunds; do
+for model in PaymentCheckout ReservationCalendar ListingPhotos Conversations Refunds ExceptionalCapture ExceptionalCaptureRecovery; do
     if ! run_tlc "$model" "$model" > "$model.log" 2>&1; then
         cat "$model.log" >&2
         exit 1
@@ -87,3 +87,9 @@ if [[ "$status" != 13 ]] || ! grep -Fq 'Temporal properties were violated' Refun
     exit 1
 fi
 echo "Refunds detected the expected violation of Resolved"
+expect_counterexample ExceptionalCapture RequireEvidence VerifiedDebt
+expect_counterexample ExceptionalCapture DurableRefund AtomicDebt
+expect_counterexample ExceptionalCapture ProtectReplacement ReplacementProtected
+expect_counterexample ExceptionalCaptureRecovery PromoteLegacyEvent ReplayQueues
+expect_counterexample ExceptionalCaptureRecovery RecoverUnknownOrder OperatorQueues
+expect_counterexample ExceptionalCaptureRecovery RecheckReference UnambiguousRecovery
