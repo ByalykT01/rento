@@ -17,8 +17,8 @@ export function Shell() {
   const role = renter ? 'renter' : 'owner'
 
   return (
-    <AppShell mode="static" className="app-shell" style={{ visibility: session.isFetching ? 'hidden' : 'visible' }}>
-      <AppShell.Header className="site-header" h="auto">
+    <AppShell mode="static" header={{ height: 'auto' }} className="app-shell" style={{ visibility: session.isFetching ? 'hidden' : 'visible' }}>
+      <AppShell.Header className="site-header" h="auto" pos="static">
         <Container fluid className="site-container" px={0}>
           <Group className="site-bar" gap="lg">
             <Anchor component={Link} className="brand" to="/">Rento</Anchor>
