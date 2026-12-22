@@ -258,6 +258,11 @@ public class BrowserDiscoverySmokeIT {
     public void mobileListLoadsTheMapOnDemandAndRetainsDates() {
         startBrowser(true, "390x844");
         browser.open("/");
+        browser.$("h1").shouldBe(visible);
+        assertThat(browser.<Boolean>executeJavaScript("""
+                return document.querySelector('header').getBoundingClientRect().bottom
+                    <= document.querySelector('h1').getBoundingClientRect().top;
+                """)).isTrue();
         submitSearchDates();
         browser.$(RESULTS).shouldHave(text("for 1 night"));
         var map = new DiscoveryPage(browser);
