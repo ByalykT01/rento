@@ -1,4 +1,4 @@
-import { Alert, Button, FileInput } from '@mantine/core'
+import { Alert, Button, FileInput, Group, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type SubmitEvent } from 'react'
 import { api, isSuccess } from './api'
@@ -55,30 +55,32 @@ export function OwnerListingPhotos({ session, listingId, draft }: { session: Ses
   }
 
   return (
-    <section aria-label="Manage listing photos">
-      <h3>Photos</h3>
-      {photos.isPending && <p role="status">Loading photos…</p>}
+    <Stack component="section" gap="sm" aria-label="Manage listing photos">
+      <Title order={3}>Photos</Title>
+      {photos.isPending && <Text role="status">Loading photos…</Text>}
       {photos.isError && <Alert color="red">{photos.error.message}</Alert>}
-      {photos.data?.length === 0 && <p>No photos yet.</p>}
-      {!!photos.data?.length && <ul className="listing-photo-grid">
+      {photos.data?.length === 0 && <Text>No photos yet.</Text>}
+      {!!photos.data?.length && <SimpleGrid component="ul" cols={{ base: 1, sm: 2 }} p={0} m={0} style={{ listStyle: 'none' }}>
         {photos.data.map((photo, index) => <li key={photo.id}>
           <ListingPhotoImage photo={photo} src={api.ownerPhotoUrl(listingId, photo.id)} alt={`Photo ${index + 1}`} />
           {draft && <Button type="button" variant="subtle" color="red" aria-label={`Remove photo ${index + 1}`}
             disabled={change.isPending} onClick={() => change.mutate({ remove: photo.id })}>Remove</Button>}
         </li>)}
-      </ul>}
-      {!draft && <p>Unpublish the listing to edit its photos.</p>}
-      {draft && photos.isSuccess && (full ? <p>This listing has 12 photos. Remove one to upload another.</p> :
-        <form className="owner-actions" onSubmit={submit}>
-          <FileInput label="Choose a photo" description="JPEG or PNG, up to 8 MiB and 20 megapixels"
-            accept="image/jpeg,image/png" value={selected?.file ?? null} disabled={change.isPending}
-            clearable onChange={file => {
-              change.reset()
-              setSelected(file ? { id: crypto.randomUUID(), file } : null)
-            }} />
-          <Button type="submit" disabled={!selected} loading={change.isPending && !!selected}>Upload photo</Button>
+      </SimpleGrid>}
+      {!draft && <Text>Unpublish the listing to edit its photos.</Text>}
+      {draft && photos.isSuccess && (full ? <Text>This listing has 12 photos. Remove one to upload another.</Text> :
+        <form onSubmit={submit}>
+          <Group align="end" gap="sm">
+            <FileInput label="Choose a photo" description="JPEG or PNG, up to 8 MiB and 20 megapixels"
+              accept="image/jpeg,image/png" value={selected?.file ?? null} disabled={change.isPending}
+              clearable onChange={file => {
+                change.reset()
+                setSelected(file ? { id: crypto.randomUUID(), file } : null)
+              }} />
+            <Button type="submit" disabled={!selected} loading={change.isPending && !!selected}>Upload photo</Button>
+          </Group>
         </form>)}
       {change.isError && <Alert color="red">{change.error.message}</Alert>}
-    </section>
+    </Stack>
   )
 }

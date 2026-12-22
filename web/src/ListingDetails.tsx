@@ -1,5 +1,5 @@
 import { api, isSuccess } from './api'
-import { Alert, Button, Container, Stack, Title, Text } from '@mantine/core'
+import { Alert, Button, Container, SimpleGrid, Stack, Title, Text } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams, useSearch, useNavigate } from '@tanstack/react-router'
 import { ListingPhotoImage } from './ListingPhotoImage'
@@ -30,12 +30,12 @@ export function ListingPage() {
         {listing.isSuccess && (rental ? (
           <Stack component="article" gap="lg">
             <Title order={1}>{rental.title}</Title>
-            {rental.photos.length > 0 && <ul aria-label="Listing photos" className="listing-photo-grid">
+            {rental.photos.length > 0 && <SimpleGrid component="ul" aria-label="Listing photos" cols={{ base: 1, sm: 2 }} p={0} m={0} style={{ listStyle: 'none' }}>
               {rental.photos.map((photo, index) => <li key={photo.id}>
                 <ListingPhotoImage photo={photo} src={api.listingPhotoUrl(id, photo.id)}
                   alt={`${rental.title}, photo ${index + 1}`} />
               </li>)}
-            </ul>}
+            </SimpleGrid>}
             {rental.maxGuests !== null && <Text>Guest capacity: {rental.maxGuests}</Text>}
             {rental.description && <Text>{rental.description}</Text>}
             {rental.ownerContactAvailable && <ContactOwner listingId={id} />}

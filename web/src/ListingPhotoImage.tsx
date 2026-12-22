@@ -1,6 +1,6 @@
+import { Image, Text } from '@mantine/core'
 import { useState } from 'react'
 import type { components } from './api.generated'
-import './listingPhotos.css'
 
 export function ListingPhotoImage({ photo, src, alt }: {
   photo: components['schemas']['ListingPhoto']
@@ -8,7 +8,7 @@ export function ListingPhotoImage({ photo, src, alt }: {
   alt: string
 }) {
   const [failed, setFailed] = useState(false)
-  if (failed) return <p>Photo unavailable</p>
-  return <img src={src} width={photo.width} height={photo.height} alt={alt} loading="lazy"
+  if (failed) return <Text c="dimmed">Photo unavailable</Text>
+  return <Image radius="md" fit="contain" mah="24rem" bg="var(--mantine-color-default-hover)" src={src} width={photo.width} height={photo.height} alt={alt} loading="lazy"
     onError={() => setFailed(true)} />
 }
