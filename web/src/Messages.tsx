@@ -1,5 +1,5 @@
 import { EmptyState } from './PageState'
-import { Alert, Button, Textarea, Container, Stack, Title, Text } from '@mantine/core'
+import { Alert, Button, Textarea, Container, Paper, Stack, Title, Text } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react'
@@ -39,7 +39,7 @@ export function MessagesPage() {
         {inbox.data === null && <a href="/login">Sign in to see messages</a>}
         {inbox.isSuccess && inbox.data && <>
           {inbox.data.conversations.length === 0 && <EmptyState>You have no conversations yet.</EmptyState>}
-          {inbox.data.conversations.length > 0 && <nav aria-label="Conversations"><ul>
+          {inbox.data.conversations.length > 0 && <Paper component="nav" withBorder p="md" aria-label="Conversations"><Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>
             {inbox.data.conversations.map(conversation => (
               <li key={conversation.id}>
                 <Link to="/messages" search={{ conversation: conversation.id }}
@@ -48,7 +48,7 @@ export function MessagesPage() {
                 </Link>
               </li>
             ))}
-          </ul></nav>}
+          </Stack></Paper>}
           {conversationId && !selected && !inbox.isFetching && <Text>Conversation unavailable.</Text>}
           {selected && <Thread key={`${inbox.data.session.username}:${selected.id}`}
             conversation={selected} session={inbox.data.session} />}
@@ -149,7 +149,7 @@ function Thread({ conversation, session }: { conversation: Conversation; session
   }
 
   return (
-    <section>
+    <Stack component="section" gap="md">
       <Title order={2}>{conversation.listingTitle} · {conversation.contact}</Title>
       {history.isPending && <Text role="status">Loading messages…</Text>}
       {history.isError && <Alert color="red">Could not refresh messages.</Alert>}
@@ -157,25 +157,27 @@ function Thread({ conversation, session }: { conversation: Conversation; session
       {oldest && oldest.sequence > 1 && <Button variant="default" loading={older.isPending}
         onClick={() => older.mutate(oldest.sequence)}>Load older messages</Button>}
       {older.isError && <Alert color="red">Could not load older messages.</Alert>}
-      {!!history.data?.length && <ol aria-label="Message history" aria-live="polite">
+      {!!history.data?.length && <Stack component="ol" aria-label="Message history" aria-live="polite" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>
         {[...olderMessages, ...history.data].map(message => (
-          <li key={message.sequence}>
+          <Paper component="li" key={message.sequence} withBorder p="md" bg={message.own ? 'pine.0' : 'white'}>
             <strong>{message.own ? 'You' : conversation.contact}</strong>{' · '}
             <time dateTime={message.sentAt}>{new Date(message.sentAt).toLocaleString()}</time>
             <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.body}</Text>
-          </li>
+          </Paper>
         ))}
-      </ol>}
+      </Stack>}
       {conversation.hasUnread && latest !== undefined && latest > conversation.readThrough &&
         <Button type="button" variant="default" loading={markRead.isPending}
           title="Includes messages on earlier pages" onClick={() => markRead.mutate(latest)}>Mark as read</Button>}
       {markRead.isError && <Alert color="red">Could not mark messages as read. Try again.</Alert>}
       <form onSubmit={submit}>
-        <Textarea label="Message" value={draft} maxLength={2000}
-          disabled={send.isPending} onChange={event => setDraft(event.currentTarget.value)} />
-        <Button type="submit" disabled={!draft.trim()} loading={send.isPending}>Send message</Button>
-        {send.isError && <Alert color="red">{send.error.message}</Alert>}
+        <Stack gap="sm">
+          <Textarea label="Message" value={draft} maxLength={2000}
+            disabled={send.isPending} onChange={event => setDraft(event.currentTarget.value)} />
+          <Button type="submit" disabled={!draft.trim()} loading={send.isPending}>Send message</Button>
+          {send.isError && <Alert color="red">{send.error.message}</Alert>}
+        </Stack>
       </form>
-    </section>
+    </Stack>
   )
 }

@@ -1,6 +1,6 @@
 import { useSession } from './session'
 import { api, isSuccess } from './api'
-import { Alert, Button, Fieldset, Textarea, TextInput, Container, Stack, Title, Text } from '@mantine/core'
+import { Alert, Button, Fieldset, Textarea, TextInput, Badge, Card, Container, Group, Stack, Title, Text } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { useState, type SubmitEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -105,30 +105,36 @@ function OwnedListings({ session }: { session: Session }) {
     <>
       {edit ? (
         <form key={edit.id ?? 'new'} onSubmit={submit}>
-          <Title order={2}>{edit.id ? 'Edit draft' : 'New draft'}</Title>
-          <TextInput label="Title" name="title" defaultValue={edit.draft.title} maxLength={120} required />
-          <Textarea label="Description" name="description" defaultValue={edit.draft.description ?? ''} maxLength={4000} rows={3} />
-          <TextInput label="Guest capacity" name="maxGuests" type="number" min={1} max={2147483647} defaultValue={edit.draft.maxGuests ?? ''} />
-          <TextInput label="Nightly rate (PLN)" name="nightlyRatePln" type="number" min="0.01" max="21474836.47" step="0.01" defaultValue={edit.draft.nightlyRatePln ?? ''} />
-          <Fieldset legend="Private location">
-            <Text>Optional. Confirmed renters can see this until checkout day. Rento uses the exact pin to place an approximate public pin.</Text>
-            <TextInput label="Private address" name="privateAddress" maxLength={300}
-              defaultValue={edit.draft.privateLocation?.address ?? ''} />
-            <TextInput label="Exact longitude" name="exactLongitude" type="number" min={-180} max={180} step="any"
-              defaultValue={edit.draft.privateLocation?.longitude ?? ''} />
-            <TextInput label="Exact latitude" name="exactLatitude" type="number" min={-90} max={90} step="any"
-              defaultValue={edit.draft.privateLocation?.latitude ?? ''} />
-            {locationError && <Alert color="red">Enter the private address and both exact coordinates.</Alert>}
-          </Fieldset>
-          <Fieldset legend="Public map location">
-            <Text>If you skip the private location, enter an approximate point near the property here.</Text>
-            <TextInput label="Longitude" name="longitude" type="number" min={-180} max={180} step="any" defaultValue={edit.draft.longitude ?? ''} />
-            <TextInput label="Latitude" name="latitude" type="number" min={-90} max={90} step="any" defaultValue={edit.draft.latitude ?? ''} />
-          </Fieldset>
-          <div className="owner-actions">
-            <Button type="submit" disabled={save.isPending}>Save draft</Button>
-            <Button type="button" disabled={save.isPending} onClick={() => { save.reset(); setLocationError(false); setEdit(null) }}>Cancel</Button>
-          </div>
+          <Stack gap="md">
+            <Title order={2}>{edit.id ? 'Edit draft' : 'New draft'}</Title>
+            <TextInput label="Title" name="title" defaultValue={edit.draft.title} maxLength={120} required />
+            <Textarea label="Description" name="description" defaultValue={edit.draft.description ?? ''} maxLength={4000} rows={3} />
+            <TextInput label="Guest capacity" name="maxGuests" type="number" min={1} max={2147483647} defaultValue={edit.draft.maxGuests ?? ''} />
+            <TextInput label="Nightly rate (PLN)" name="nightlyRatePln" type="number" min="0.01" max="21474836.47" step="0.01" defaultValue={edit.draft.nightlyRatePln ?? ''} />
+            <Fieldset legend="Private location">
+              <Stack gap="sm">
+                <Text>Optional. Confirmed renters can see this until checkout day. Rento uses the exact pin to place an approximate public pin.</Text>
+                <TextInput label="Private address" name="privateAddress" maxLength={300}
+                  defaultValue={edit.draft.privateLocation?.address ?? ''} />
+                <TextInput label="Exact longitude" name="exactLongitude" type="number" min={-180} max={180} step="any"
+                  defaultValue={edit.draft.privateLocation?.longitude ?? ''} />
+                <TextInput label="Exact latitude" name="exactLatitude" type="number" min={-90} max={90} step="any"
+                  defaultValue={edit.draft.privateLocation?.latitude ?? ''} />
+                {locationError && <Alert color="red">Enter the private address and both exact coordinates.</Alert>}
+              </Stack>
+            </Fieldset>
+            <Fieldset legend="Public map location">
+              <Stack gap="sm">
+                <Text>If you skip the private location, enter an approximate point near the property here.</Text>
+                <TextInput label="Longitude" name="longitude" type="number" min={-180} max={180} step="any" defaultValue={edit.draft.longitude ?? ''} />
+                <TextInput label="Latitude" name="latitude" type="number" min={-90} max={90} step="any" defaultValue={edit.draft.latitude ?? ''} />
+              </Stack>
+            </Fieldset>
+            <Group gap="sm">
+              <Button type="submit" disabled={save.isPending}>Save draft</Button>
+              <Button type="button" disabled={save.isPending} onClick={() => { save.reset(); setLocationError(false); setEdit(null) }}>Cancel</Button>
+            </Group>
+          </Stack>
         </form>
       ) : (
         <Button type="button" disabled={save.isPending} onClick={() => {
@@ -141,41 +147,43 @@ function OwnedListings({ session }: { session: Session }) {
       {listings.isError && <Alert color="red">Could not load your listings.</Alert>}
       {listings.data?.length === 0 && <Text>You have no listings yet.</Text>}
       {listings.data && listings.data.length > 0 && (
-        <ul className="owner-list">
+        <Stack component="ul" className="owner-list" gap="md" p={0} m={0}>
           {listings.data.map(listing => (
-            <li key={listing.id}>
-              <Title order={2}>{listing.title}</Title>
-              <Text>{listing.status === 'DRAFT' ? 'Draft' : 'Published'}</Text>
-              {listing.privateLocation && <details>
-                <summary>Private location</summary>
-                <Text>{listing.privateLocation.address} · {listing.privateLocation.latitude}, {listing.privateLocation.longitude}</Text>
-              </details>}
-              <div className="owner-actions">
-                {listing.status === 'DRAFT'
-                  ? <Button type="button" disabled={save.isPending || edit !== null} onClick={() => {
-                    save.reset()
-                    setEdit({ id: listing.id, draft: listing })
-                  }}>Edit draft</Button>
-                  : <Link to="/listings/$id" params={{ id: listing.id }}>View listing</Link>}
-                <Button type="button" disabled={save.isPending || edit !== null}
-                  onClick={() => save.mutate({ id: listing.id, published: listing.status === 'DRAFT' })}>
-                  {listing.status === 'DRAFT' ? 'Publish' : 'Unpublish'}
-                </Button>
-                <Button type="button" aria-expanded={photosId === listing.id}
-                  onClick={() => setPhotosId(photosId === listing.id ? null : listing.id)}>
-                  {photosId === listing.id ? 'Hide photos' : 'Manage photos'}
-                </Button>
-                <Button type="button" aria-expanded={calendarId === listing.id}
-                  onClick={() => setCalendarId(calendarId === listing.id ? null : listing.id)}>
-                  {calendarId === listing.id ? 'Hide calendar' : 'Manage calendar'}
-                </Button>
-              </div>
-              {photosId === listing.id && <OwnerListingPhotos
-                session={session} listingId={listing.id} draft={listing.status === 'DRAFT'} />}
-              {calendarId === listing.id && <OwnerCalendar session={session} listingId={listing.id} />}
-            </li>
+            <Card component="li" key={listing.id} withBorder padding="lg">
+              <Stack gap="sm">
+                <Title order={2}>{listing.title}</Title>
+                <Badge variant="light" color={listing.status === 'DRAFT' ? 'gray' : 'pine'}>{listing.status === 'DRAFT' ? 'Draft' : 'Published'}</Badge>
+                {listing.privateLocation && <details>
+                  <summary>Private location</summary>
+                  <Text>{listing.privateLocation.address} · {listing.privateLocation.latitude}, {listing.privateLocation.longitude}</Text>
+                </details>}
+                <Group gap="sm">
+                  {listing.status === 'DRAFT'
+                    ? <Button type="button" disabled={save.isPending || edit !== null} onClick={() => {
+                      save.reset()
+                      setEdit({ id: listing.id, draft: listing })
+                    }}>Edit draft</Button>
+                    : <Link to="/listings/$id" params={{ id: listing.id }}>View listing</Link>}
+                  <Button type="button" disabled={save.isPending || edit !== null}
+                    onClick={() => save.mutate({ id: listing.id, published: listing.status === 'DRAFT' })}>
+                    {listing.status === 'DRAFT' ? 'Publish' : 'Unpublish'}
+                  </Button>
+                  <Button type="button" aria-expanded={photosId === listing.id}
+                    onClick={() => setPhotosId(photosId === listing.id ? null : listing.id)}>
+                    {photosId === listing.id ? 'Hide photos' : 'Manage photos'}
+                  </Button>
+                  <Button type="button" aria-expanded={calendarId === listing.id}
+                    onClick={() => setCalendarId(calendarId === listing.id ? null : listing.id)}>
+                    {calendarId === listing.id ? 'Hide calendar' : 'Manage calendar'}
+                  </Button>
+                </Group>
+                {photosId === listing.id && <OwnerListingPhotos
+                  session={session} listingId={listing.id} draft={listing.status === 'DRAFT'} />}
+                {calendarId === listing.id && <OwnerCalendar session={session} listingId={listing.id} />}
+              </Stack>
+            </Card>
           ))}
-        </ul>
+        </Stack>
       )}
     </>
   )
@@ -230,12 +238,14 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
   }
 
   return (
-    <section aria-label="Listing calendar">
+    <Stack component="section" gap="sm" aria-label="Listing calendar">
       <Title order={3}>Manual blocks</Title>
       <form onSubmit={submit}>
-        <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" maxDate="9999-12-31" withAsterisk />
-        <DatePickerInput label="Checkout" placeholder="Select date" name="checkOut" maxDate="9999-12-31" withAsterisk />
-        <Button type="submit" disabled={change.isPending}>Block dates</Button>
+        <Stack gap="sm">
+          <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" maxDate="9999-12-31" withAsterisk />
+          <DatePickerInput label="Checkout" placeholder="Select date" name="checkOut" maxDate="9999-12-31" withAsterisk />
+          <Button type="submit" disabled={change.isPending}>Block dates</Button>
+        </Stack>
       </form>
       {change.isError && <Alert color="red">{change.error.message}</Alert>}
       {blocks.isPending && <Text role="status">Loading blocked dates…</Text>}
@@ -267,6 +277,6 @@ function OwnerCalendar({ session, listingId }: { session: Session; listingId: st
           ))}
         </ul>
       )}
-    </section>
+    </Stack>
   )
 }

@@ -1,6 +1,6 @@
 import { EmptyState, Loading } from './PageState'
 import { api, isSuccess } from './api'
-import { Alert, Button } from '@mantine/core'
+import { Alert, Button, Card, Group, Stack, Text, Title } from '@mantine/core'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -92,32 +92,35 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
     {holds.data?.length === 0 && bookings.data?.length === 0 &&
       <EmptyState>No trips yet. <Link to="/">Find a rental</Link> to reserve your dates.</EmptyState>}
     {holds.isError && <Alert color="red">Could not load your holds.</Alert>}
-    {!!holds.data?.length && <section><h2>Your active holds</h2><ul>{holds.data.map(hold => (
-      <li key={hold.quoteId}>
+    {!!holds.data?.length && <Stack component="section" gap="md"><Title order={2}>Your active holds</Title><Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>{holds.data.map(hold => (
+      <Card component="li" key={hold.quoteId} withBorder padding="md">
         <Link to="/listings/$id" params={{ id: hold.unitId }} search={{ checkIn: hold.checkIn, checkOut: hold.checkOut }}>
           {hold.checkIn} to {hold.checkOut}
         </Link>
-        {' · '}{amount(hold)}{' · Held until '}{new Date(hold.expiresAt).toLocaleTimeString()}{' '}
-        {hold.checkoutMode === 'DEMO' ? <>
-          <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</Button>{' '}
-          <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</Button>
-        </> : <ProviderCheckout hold={hold} session={session} />}
-      </li>
-    ))}</ul></section>}
+        <Text fw={600}>{amount(hold)}</Text>
+        <Text size="sm" c="var(--muted)">Held until {new Date(hold.expiresAt).toLocaleTimeString()}</Text>
+        {hold.checkoutMode === 'DEMO' ? <Group gap="sm" mt="sm">
+          <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</Button>
+          <Button type="button" variant="default" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</Button>
+        </Group> : <Stack gap="sm" mt="sm"><ProviderCheckout hold={hold} session={session} /></Stack>}
+      </Card>
+    ))}</Stack></Stack>}
     {checkout.isError && <Alert color="red">{checkout.error.message}</Alert>}
     {bookings.isError && <Alert color="red">Could not load your bookings.</Alert>}
     {cancellation.isError && <Alert color="red">{cancellation.error.message}</Alert>}
-    {!!bookings.data?.length && <section aria-live="polite"><h2>Your bookings</h2><ul>{bookings.data.map(booking => (
-      <li key={booking.id}>
-        {booking.title} · {booking.checkIn} to {booking.checkOut} · {amount(booking)} · {booking.checkoutMode === 'DEMO' && booking.status === 'CAPTURE_PENDING'
-          ? 'Processing demo payment…' : booking.refund?.purpose === 'FAILED_BOOKING' ? 'Booking could not be fulfilled' : bookingLabels[booking.status]}
-        {booking.refund && <span> · Refund {amount(booking.refund)} · {({ PENDING: 'Pending', REFUNDED: 'Refunded', REVIEW: 'Under review' })[booking.refund.status]}</span>}
+    {!!bookings.data?.length && <Stack component="section" gap="md" aria-live="polite"><Title order={2}>Your bookings</Title><Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>{bookings.data.map(booking => (
+      <Card component="li" key={booking.id} withBorder padding="md">
+        <Title order={3}>{booking.title}</Title>
+        <Text size="sm">{booking.checkIn} to {booking.checkOut} · {amount(booking)}</Text>
+        <Text fw={600}>{booking.checkoutMode === 'DEMO' && booking.status === 'CAPTURE_PENDING'
+          ? 'Processing demo payment…' : booking.refund?.purpose === 'FAILED_BOOKING' ? 'Booking could not be fulfilled' : bookingLabels[booking.status]}</Text>
+        {booking.refund && <Text size="sm">Refund {amount(booking.refund)} · {({ PENDING: 'Pending', REFUNDED: 'Refunded', REVIEW: 'Under review' })[booking.refund.status]}</Text>}
         {booking.status === 'CONFIRMED' && <BookingLocation key={booking.id} id={booking.id} username={username} />}
         {booking.cancellable && <>{' '}<Button type="button" variant="subtle" color="red" disabled={cancellation.isPending}
           aria-label={`Cancel booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}`}
           onClick={() => cancelBooking(booking)}>Cancel booking</Button></>}
-      </li>
-    ))}</ul></section>}
+      </Card>
+    ))}</Stack></Stack>}
   </>
 }
 
@@ -201,10 +204,10 @@ function BookingLocation({ id, username }: { id: string; username: string }) {
       {visible ? 'Hide address' : 'Show address'}
     </Button>
     {visible && <div aria-live="polite">
-      {location.isFetching ? <p>Loading address…</p>
+      {location.isFetching ? <Text>Loading address…</Text>
         : location.isError ? <Alert color="red">{location.error.message}</Alert>
-          : location.data ? <p>{location.data.address} · {location.data.latitude}, {location.data.longitude}</p>
-            : <p>No private address is available for this stay.</p>}
+          : location.data ? <Text>{location.data.address} · {location.data.latitude}, {location.data.longitude}</Text>
+            : <Text>No private address is available for this stay.</Text>}
     </div>}
   </>
 }
