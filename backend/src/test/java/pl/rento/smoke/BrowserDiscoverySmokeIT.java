@@ -211,6 +211,9 @@ public class BrowserDiscoverySmokeIT {
         var renter = new RenterPages(browser);
         renter.signIn(deployment.renter);
         browser.open("/");
+        resultLink(title).shouldBe(visible);
+        new DiscoveryPage(browser).canvas().shouldNot(exist);
+        browser.$$("button").findBy(exactText("Show map")).click();
         browser.$(RESULTS).shouldHave(text("The map is unavailable."));
         var link = resultLink(title).shouldBe(visible).toWebElement();
         var keyboard = new Actions(browser.getWebDriver());
@@ -251,12 +254,32 @@ public class BrowserDiscoverySmokeIT {
         picker.shouldHave(attribute("aria-expanded", "false"));
     }
 
+    @Test(groups = "smoke")
+    public void mobileListLoadsTheMapOnDemandAndRetainsDates() {
+        startBrowser(true, "390x844");
+        browser.open("/");
+        submitSearchDates();
+        browser.$(RESULTS).shouldHave(text("for 1 night"));
+        var map = new DiscoveryPage(browser);
+        map.canvas().shouldNot(exist);
+        browser.$$("button").findBy(exactText("Show map")).click();
+        map.canvas().shouldBe(visible);
+        browser.$$("button").findBy(exactText("Show list")).click();
+        map.canvas().shouldNot(exist);
+        browser.$(RESULTS).shouldHave(text("for 1 night"));
+        resultLink("Riverside apartment").shouldBe(visible);
+    }
+
     private void startBrowser(boolean mapAvailable) {
+        startBrowser(mapAvailable, mapAvailable ? "1440x1000" : "390x844");
+    }
+
+    private void startBrowser(boolean mapAvailable, String size) {
         var chrome = new ChromeOptions().enableBiDi();
         chrome.addArguments(mapAvailable ? "--enable-unsafe-swiftshader" : "--disable-webgl");
         browser = new SelenideDriver(new SelenideConfig()
                 .baseUrl(BASE_URL).browser("chrome").headless(true)
-                .browserSize(mapAvailable ? "1440x1000" : "390x844").timeout(15_000)
+                .browserSize(size).timeout(15_000)
                 .reportsFolder("target/selenide").browserCapabilities(chrome));
     }
 

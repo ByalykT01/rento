@@ -1,18 +1,53 @@
 .discovery {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr);
-  gap: 1.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
 }
 
 .discovery-map {
-  min-height: 24rem;
-  border-radius: 0.5rem;
+  height: clamp(24rem, 55vh, 40rem);
+  border-radius: var(--mantine-radius-md);
 }
 
-@media (max-width: 44rem) {
-  .discovery {
-    grid-template-columns: 1fr;
-  }
+.map-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-top: .75rem;
+  color: var(--muted);
+}
+
+.rental-results h2 { margin: 0 0 1rem; }
+.rental-results span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.rental-results ul { list-style: none; padding: 0; margin: 0 0 1rem; }
+.rental-results li {
+  position: relative;
+  display: grid;
+  gap: .25rem;
+  padding: 1rem 2rem 1rem .25rem;
+  border-top: 1px solid var(--line);
+}
+.rental-results li:hover, .rental-results li:focus-within { background: var(--mantine-color-pine-0); }
+.rental-results li a { font-weight: 650; font-size: 1.125rem; text-decoration: none; }
+.rental-results li a::after { content: ''; position: absolute; inset: 0; }
+.rental-results li::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - .25rem);
+  right: .75rem;
+  width: .5rem;
+  height: .5rem;
+  border: solid var(--mantine-color-pine-7);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+@media (width > 48em) {
+  .discovery.with-map { grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr); gap: 2rem; }
+  .with-map .rental-results { grid-area: 2 / 1; }
+  .map-panel { grid-area: 2 / 2; position: sticky; top: 1rem; }
 }
 
 .listing-pin {
@@ -20,7 +55,7 @@
   height: 1.25rem;
   border-radius: 50%;
   border: 2px solid white;
-  background: #184866;
+  background: var(--mantine-color-pine-8);
   box-shadow: 0 1px 4px #0006;
 }
 
@@ -36,7 +71,6 @@
   flex-basis: 100%;
 }
 
-
 .listing-cluster {
   width: auto;
   min-width: 2rem;
@@ -45,4 +79,13 @@
   color: white;
   font-weight: 600;
   cursor: pointer;
+}
+
+@media (max-width: 48em) {
+  .discovery-dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .discovery-date-error { grid-column: 1 / -1; }
+  .discovery-dates button { padding-inline: .5rem; }
 }
