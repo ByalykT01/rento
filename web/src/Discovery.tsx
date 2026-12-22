@@ -2,22 +2,20 @@ import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { propertyDay } from './propertyDay'
-import { useEffect, useRef, useState, type SubmitEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import { Map, Marker, NavigationControl } from 'maplibre-gl'
 import { warsawMapStyle } from './warsawMapStyle'
 import { showCityOverview } from './cityOverview'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './discovery.css'
-import type { components, operations } from './api.generated'
+import type { components } from './api.generated'
 
-type Viewport = Omit<operations['searchListings']['parameters']['query'], keyof StayDates | 'cursor'>
-type StayDates = components['schemas']['StayDates']
+import { initialViewport } from './discoverySearch'
 type SearchResult = components['schemas']['ListingSearchResult']
 type MapFeature = SearchResult['features'][number]
 
-const initialViewport: Viewport = { west: 20.95, south: 52.17, east: 21.10, north: 52.29 }
 const emptyFeatures: MapFeature[] = []
 const pln = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'PLN' })
 
@@ -25,10 +23,14 @@ export function Discovery() {
   const router = useRouter()
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<Map | null>(null)
-  const [viewport, setViewport] = useState(initialViewport)
-  const [dates, setDates] = useState<StayDates | null>(null)
-  const [checkIn, setCheckIn] = useState<string | null>(null)
-  const [checkOut, setCheckOut] = useState<string | null>(null)
+  const navigate = useNavigate({ from: '/' })
+  const applied = useSearch({ from: '/' })
+  const viewport = applied.area ?? initialViewport
+  const [startingArea] = useState(viewport)
+  const dates = useMemo(() => applied.checkIn && applied.checkOut
+    ? { checkIn: applied.checkIn, checkOut: applied.checkOut } : null, [applied.checkIn, applied.checkOut])
+  const [checkIn, setCheckIn] = useState<string | null>(applied.checkIn ?? null)
+  const [checkOut, setCheckOut] = useState<string | null>(applied.checkOut ?? null)
   const [dateError, setDateError] = useState(false)
   const [mapUnavailable, setMapUnavailable] = useState(false)
   const [mapReady, setMapReady] = useState(false)
@@ -55,7 +57,7 @@ export function Discovery() {
     try {
       instance = new Map({
         container: container.current,
-        bounds: [initialViewport.west, initialViewport.south, initialViewport.east, initialViewport.north],
+        bounds: [startingArea.west, startingArea.south, startingArea.east, startingArea.north],
         maxBounds: [13.5, 48.5, 24.5, 55.5],
         dragRotate: false,
         pitchWithRotate: false,
@@ -73,26 +75,27 @@ export function Discovery() {
     let settleTimer: ReturnType<typeof setTimeout>
     const updateViewport = () => {
       const bounds = instance.getBounds()
-      setViewport({
+      const area = {
         west: bounds.getWest(),
         south: bounds.getSouth(),
         east: bounds.getEast(),
         north: bounds.getNorth(),
         zoom: Math.min(22, Math.floor(instance.getZoom())),
-      })
+      }
+      void navigate({ search: previous => ({ ...previous, area }), replace: true, resetScroll: false })
     }
     instance.on('moveend', () => {
       clearTimeout(settleTimer)
       settleTimer = setTimeout(updateViewport, 120)
     })
-    updateViewport()
+    if (startingArea === initialViewport) updateViewport()
 
     return () => {
       clearTimeout(settleTimer)
       map.current = null
       instance.remove()
     }
-  }, [])
+  }, [navigate, startingArea])
 
   useEffect(() => {
     const instance = map.current
@@ -140,14 +143,14 @@ export function Discovery() {
     if (dates?.checkIn === checkIn && dates.checkOut === checkOut) {
       void search.refetch()
     } else {
-      setDates({ checkIn, checkOut })
+      void navigate({ search: previous => ({ ...previous, checkIn, checkOut }), replace: true, resetScroll: false })
     }
   }
 
   function clearDates() {
     setCheckIn(null)
     setCheckOut(null)
-    setDates(null)
+    void navigate({ search: { area: applied.area }, replace: true, resetScroll: false })
     setDateError(false)
   }
 

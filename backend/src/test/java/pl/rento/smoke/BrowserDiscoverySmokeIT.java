@@ -109,6 +109,26 @@ public class BrowserDiscoverySmokeIT {
         }
     }
 
+    @Test(groups = "smoke")
+    public void returningFromAListingRestoresTheDatedViewport() {
+        startBrowser(true);
+        browser.open("/");
+        browser.$("button[aria-label='Zoom in']").shouldBe(visible).click();
+        submitSearchDates();
+        var link = resultLink("Riverside apartment").shouldBe(visible);
+        String url = browser.getWebDriver().getCurrentUrl();
+        assertThat(url).contains("area=", "checkIn=", "checkOut=");
+        link.click();
+        browser.$("h1").shouldHave(exactText("Riverside apartment"));
+        browser.back();
+        resultLink("Riverside apartment").shouldBe(visible);
+        browser.$(RESULTS).shouldHave(text("for 1 night"));
+        assertThat(browser.getWebDriver().getCurrentUrl()).isEqualTo(url);
+        browser.refresh();
+        browser.$(RESULTS).shouldHave(text("for 1 night"));
+        assertThat(browser.getWebDriver().getCurrentUrl()).isEqualTo(url);
+    }
+
     private void submitSearchDates() {
         LocalDate today = LocalDate.now(ZoneId.of("Europe/Warsaw"));
         chooseDate("Check-in", "checkIn", today, today.plusDays(2));
