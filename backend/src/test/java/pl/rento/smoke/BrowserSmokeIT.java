@@ -65,6 +65,29 @@ public class BrowserSmokeIT {
     }
 
     @Test(groups = "smoke")
+    public void tripsSurviveReloadAndHistoryButNotLogout() {
+        renter.signIn(deployment.renter);
+        browser.$("header a[href='/trips']").click();
+        browser.$("h1").shouldHave(exactText("Trips"));
+        browser.refresh();
+        browser.$("h1").shouldHave(exactText("Trips"));
+        browser.$("header a[href='/messages']").click();
+        browser.$("h1").shouldHave(exactText("Messages"));
+        browser.back();
+        browser.$("h1").shouldHave(exactText("Trips"));
+        var driver = browser.getWebDriver();
+        String tripsTab = driver.getWindowHandle();
+        driver.switchTo().newWindow(WindowType.TAB);
+        browser.open("/logout");
+        browser.$("button[type=submit]").click();
+        browser.$$("a").findBy(exactText("Sign in as a renter")).shouldBe(visible);
+        driver.switchTo().window(tripsTab);
+        browser.$("main a[href='/login']").shouldBe(visible);
+        browser.$("body").shouldNotHave(text(deployment.renter.username()));
+        browser.$("section[aria-live]").shouldNot(exist);
+    }
+
+    @Test(groups = "smoke")
     public void ownerUploadsPublishesAndRemovesAPhotoInBrowser() throws Exception {
         var owner = deployment.signIn(deployment.owner);
         String title = "Photo smoke " + UUID.randomUUID();
@@ -275,7 +298,7 @@ public class BrowserSmokeIT {
         renter.holdButton().click();
         browser.$("body").shouldHave(text("Your dates are held"));
 
-        browser.open("/");
+        browser.$("main a[href='/trips']").click();
         renter.payButton(listingPath).click();
         var booking = renter.booking(title);
         booking.button("Show address").click();

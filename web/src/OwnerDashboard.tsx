@@ -1,3 +1,4 @@
+import { useSession } from './session'
 import { api, isSuccess } from './api'
 import { Alert, Button, Fieldset, Textarea, TextInput } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
@@ -15,27 +16,14 @@ type Edit = { id?: string; draft: Draft }
 type Command = { edit: Edit } | { id: string; published: boolean }
 
 export function OwnerDashboard() {
-  const session = useQuery({
-    queryKey: ['owner-session'],
-    retry: false,
-    queryFn: async ({ signal }): Promise<Session | 'disabled' | 'signed-out'> => {
-      const response = await api.ownerSession(signal)
-      if (response.status === 401) return 'signed-out'
-      if (response.status === 403 || response.status === 404) return 'disabled'
-      if (!isSuccess(response.status)) throw new Error('Could not check the owner session.')
-      return response.data
-    },
-  })
+  const owner = useSession().data?.owner
 
   return (
     <main className="owner">
-      <Link to="/">Browse rentals</Link>
       <h1>Your listings</h1>
-      {session.isPending && <p role="status">Checking your session…</p>}
-      {session.isError && <Alert color="red">Could not check your session.</Alert>}
-      {session.data === 'disabled' && <p>Owner tools are unavailable.</p>}
-      {session.data === 'signed-out' && <a href="/login">Sign in as an owner</a>}
-      {session.data && typeof session.data !== 'string' && <OwnedListings session={session.data} />}
+      {!owner && <p>Owner tools are unavailable.</p>}
+      {owner === 'signed-out' && <a href="/login">Sign in as an owner</a>}
+      {owner && typeof owner !== 'string' && <OwnedListings session={owner} />}
     </main>
   )
 }
@@ -113,7 +101,6 @@ function OwnedListings({ session }: { session: Session }) {
 
   return (
     <>
-      <p>Signed in as {session.username} · <Link to="/messages" search={{}}>Messages</Link> · <a href="/logout">Sign out</a></p>
       {edit ? (
         <form key={edit.id ?? 'new'} onSubmit={submit}>
           <h2>{edit.id ? 'Edit draft' : 'New draft'}</h2>

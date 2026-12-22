@@ -1,3 +1,4 @@
+import { EmptyState, Loading } from './PageState'
 import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
 import { useEffect, useState } from 'react'
@@ -5,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
 import type { components } from './api.generated'
-import type { RenterSession } from './renterSession'
+import type { RenterSession } from './session'
 
 type Booking = components['schemas']['Booking']
 type DemoPayment = components['schemas']['DemoPayment']
@@ -87,6 +88,9 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
   }
 
   return <>
+    {(holds.isPending || bookings.isPending) && <Loading />}
+    {holds.data?.length === 0 && bookings.data?.length === 0 &&
+      <EmptyState>No trips yet. <Link to="/">Find a rental</Link> to reserve your dates.</EmptyState>}
     {holds.isError && <Alert color="red">Could not load your holds.</Alert>}
     {!!holds.data?.length && <section><h2>Your active holds</h2><ul>{holds.data.map(hold => (
       <li key={hold.quoteId}>

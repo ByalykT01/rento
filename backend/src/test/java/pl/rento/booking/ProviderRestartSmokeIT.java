@@ -116,7 +116,7 @@ public class ProviderRestartSmokeIT {
                             .param(listing).query(UUID.class).list()).containsExactly(booking);
                     String firstTab = browser.getWebDriver().getWindowHandle();
                     browser.getWebDriver().switchTo().newWindow(WindowType.TAB);
-                    browser.open("/");
+                    browser.open("/trips");
                     card.shouldHave(text("Confirmed"));
                     var cancellation = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
                     assertBookingContract(cancellation);
@@ -279,7 +279,8 @@ public class ProviderRestartSmokeIT {
         browser.$("#username").setValue(RENTER);
         browser.$("#password").setValue(PASSWORD);
         browser.$("button[type=submit]").click();
-        browser.$("main").shouldHave(text("Signed in as " + RENTER));
+        browser.$("header").shouldHave(text("Signed in as " + RENTER));
+        browser.$("header a[href='/trips']").click();
     }
 
     private static SelenideDriver browser(String url) {

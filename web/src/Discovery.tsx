@@ -160,7 +160,7 @@ export function Discovery() {
         <DatePickerInput name="checkOut" label="Checkout" placeholder="Select date" maxDate="9999-12-31" withAsterisk
           value={checkOut} onChange={setCheckOut} />
         <Button type="submit">Search dates</Button>
-        <Button type="reset">Clear dates</Button>
+        <Button variant="default" type="reset">Clear dates</Button>
         {dateError && <Alert color="red" className="discovery-date-error">Choose check-in today or later in Warsaw and a later checkout date.</Alert>}
       </form>
       <div className="discovery-map" ref={container} aria-label="Rental map" hidden={mapUnavailable} />

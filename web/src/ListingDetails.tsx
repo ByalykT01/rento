@@ -1,12 +1,14 @@
 import { api, isSuccess } from './api'
 import { Alert, Button } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useParams, useSearch, useNavigate } from '@tanstack/react-router'
 import { ListingPhotoImage } from './ListingPhotoImage'
-import { StayEstimate, type StayEstimateProps } from './StayEstimate'
-import { useRenterSession, type RenterSession } from './renterSession'
+import { StayEstimate } from './StayEstimate'
+import { useRenterSession, type RenterSession } from './session'
 
-export function ListingDetails({ id, checkIn, checkOut }: StayEstimateProps) {
+export function ListingPage() {
+  const { id } = useParams({ from: '/listings/$id' })
+  const { checkIn, checkOut } = useSearch({ from: '/listings/$id' })
   const listing = useQuery({
     queryKey: ['listing', id],
     gcTime: 0,
@@ -22,7 +24,6 @@ export function ListingDetails({ id, checkIn, checkOut }: StayEstimateProps) {
 
   return (
     <main>
-      <Link to="/">Browse rentals</Link>
       {listing.isPending && <p role="status">Loading rental…</p>}
       {listing.isError && <Alert color="red">Rental details could not be loaded.</Alert>}
       {listing.isSuccess && (rental ? (
@@ -45,7 +46,7 @@ export function ListingDetails({ id, checkIn, checkOut }: StayEstimateProps) {
 }
 
 function ContactOwner({ listingId }: { listingId: string }) {
-  const session = useRenterSession()
+  const renter = useRenterSession()
   const navigate = useNavigate()
   const client = useQueryClient()
   const open = useMutation({
@@ -61,8 +62,7 @@ function ContactOwner({ listingId }: { listingId: string }) {
     },
   })
 
-  if (session.data === 'signed-out') return <p><a href="/login">Sign in to contact the owner</a></p>
-  const renter = session.data
+  if (renter === 'signed-out') return <p><a href="/login">Sign in to contact the owner</a></p>
   if (!renter) return null
   return (
     <>

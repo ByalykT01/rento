@@ -13,7 +13,7 @@ record RenterPages(SelenideDriver browser) {
         browser.$("#username").setValue(renter.username());
         browser.$("#password").setValue(renter.password());
         browser.$("button[type=submit]").click();
-        browser.$("main").shouldHave(text("Signed in as " + renter.username()));
+        browser.$("header").shouldHave(text("Signed in as " + renter.username()));
     }
 
     SelenideElement listingHeading() {

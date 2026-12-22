@@ -1,0 +1,80 @@
+:root {
+  --ink: #193732;
+  --muted: #506660;
+  --line: #d7e3df;
+  --gutter: clamp(1rem, 4vw, 4rem);
+  --page: 80rem;
+}
+
+body {
+  color: var(--ink);
+  background: #f8faf9;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--mantine-color-pine-7);
+  text-underline-offset: .2em;
+}
+.mantine-Input-input::placeholder, .mantine-InputPlaceholder-placeholder { color: var(--muted); }
+a:hover { color: var(--mantine-color-pine-9); }
+:focus-visible { outline: 3px solid var(--mantine-color-pine-6); outline-offset: 3px; }
+::selection { background: var(--mantine-color-pine-1); color: var(--ink); }
+
+.site-header {
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+
+.site-bar, main, footer {
+  width: min(var(--page), 100% - 2 * var(--gutter));
+  margin-inline: auto;
+}
+
+.site-bar, .site-bar nav, .account {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 clamp(1rem, 2.5vw, 2rem);
+}
+
+.site-bar { min-height: 4.5rem; }
+.site-bar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.site-bar a:hover { text-decoration: underline; }
+.site-bar nav a { color: var(--muted); }
+.site-bar nav a[aria-current="page"] {
+  color: var(--mantine-color-pine-8);
+  text-decoration: underline .18em;
+  text-underline-offset: .55em;
+}
+
+.site-bar .brand {
+  font: bold 2rem Georgia, serif;
+  letter-spacing: -.04em;
+  color: var(--mantine-color-pine-9);
+}
+
+.account, footer, .home > p { font-size: .875rem; color: var(--muted); }
+.account { margin-left: auto; gap: 1rem; }
+main { max-width: 52rem; padding-block: clamp(1.5rem, 4vw, 3rem); }
+main.home { max-width: none; }
+h1, h2 { line-height: 1.2; text-wrap: balance; }
+h1 { margin: 0 0 1.5rem; font-size: clamp(1.75rem, 4vw, 2.5rem); letter-spacing: -.035em; }
+h2 { font-size: 1.3rem; }
+footer { border-top: 1px solid var(--line); padding-block: 1rem 2rem; }
+.page-state { padding: 1.25rem; background: white; border-radius: var(--mantine-radius-md); }
+.trips ul { list-style: none; padding: 0; font-variant-numeric: tabular-nums; }
+.trips li { padding-block: 1rem; border-top: 1px solid var(--line); }
+.trips button { margin-block: .25rem; }
+
+@media (max-width: 60rem) {
+  .site-bar { padding-top: .5rem; }
+  .site-bar nav { order: 1; width: 100%; padding-bottom: .25rem; font-size: .9rem; }
+  .account { max-width: 65%; justify-content: flex-end; row-gap: 0; }
+}

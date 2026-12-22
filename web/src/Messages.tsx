@@ -1,6 +1,7 @@
+import { EmptyState } from './PageState'
 import { Alert, Button, Textarea } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react'
 import { api, isSuccess } from './api'
 import type { components } from './api.generated'
@@ -13,7 +14,8 @@ type OutgoingMessage = { id: string; body: string }
 
 const inboxKey = ['inbox']
 
-export function Messages({ conversationId }: { conversationId?: string }) {
+export function MessagesPage() {
+  const { conversation: conversationId } = useSearch({ from: '/messages' })
   const inbox = useQuery<Inbox | null>({
     queryKey: inboxKey,
     gcTime: 0,
@@ -30,13 +32,12 @@ export function Messages({ conversationId }: { conversationId?: string }) {
 
   return (
     <main>
-      <Link to="/">Browse rentals</Link>
       <h1>Messages</h1>
       {inbox.isPending && <p role="status">Loading conversations…</p>}
       {inbox.isError && <Alert color="red">Could not load your conversations.</Alert>}
       {inbox.data === null && <a href="/login">Sign in to see messages</a>}
       {inbox.isSuccess && inbox.data && <>
-        {inbox.data.conversations.length === 0 && <p>You have no conversations yet.</p>}
+        {inbox.data.conversations.length === 0 && <EmptyState>You have no conversations yet.</EmptyState>}
         {inbox.data.conversations.length > 0 && <nav aria-label="Conversations"><ul>
           {inbox.data.conversations.map(conversation => (
             <li key={conversation.id}>

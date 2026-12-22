@@ -1,0 +1,42 @@
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router'
+import { Shell } from './Shell'
+import { Loading, PageError } from './PageState'
+
+const rootRoute = createRootRoute({ component: Shell })
+const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: lazyRouteComponent(() => import('./Home'), 'Home') })
+const detailsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/listings/$id',
+  validateSearch: (search: Record<string, unknown>): { checkIn?: string; checkOut?: string } => ({
+    checkIn: typeof search.checkIn === 'string' ? search.checkIn : undefined,
+    checkOut: typeof search.checkOut === 'string' ? search.checkOut : undefined,
+  }),
+  component: lazyRouteComponent(() => import('./ListingDetails'), 'ListingPage'),
+})
+const ownerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/owner',
+  component: lazyRouteComponent(() => import('./OwnerDashboard'), 'OwnerDashboard'),
+})
+const messagesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/messages',
+  validateSearch: (search: Record<string, unknown>): { conversation?: string } => ({
+    conversation: typeof search.conversation === 'string' ? search.conversation : undefined,
+  }),
+  component: lazyRouteComponent(() => import('./Messages'), 'MessagesPage'),
+})
+const tripsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/trips',
+  component: lazyRouteComponent(() => import('./Trips'), 'Trips'),
+})
+export const router = createRouter({
+  routeTree: rootRoute.addChildren([indexRoute, detailsRoute, ownerRoute, messagesRoute, tripsRoute]),
+  defaultPendingComponent: Loading,
+  defaultErrorComponent: PageError,
+  scrollRestoration: true,
+})
+declare module '@tanstack/react-router' {
+  interface Register { router: typeof router }
+}

@@ -4,9 +4,9 @@ import { DatePickerInput } from '@mantine/dates'
 import { propertyDay } from './propertyDay'
 import { useEffect, useState, type SubmitEvent } from 'react'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 
-import { useRenterSession } from './renterSession'
+import { useRenterSession } from './session'
 import type { components, operations } from './api.generated'
 
 export type StayEstimateProps = {
@@ -125,8 +125,8 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
   const client = useQueryClient()
   const hold = useMutation({
     mutationFn: async (accepted: Quote): Promise<Hold> => {
-      if (!renter.data || typeof renter.data === 'string') throw new Error('Sign in as a renter.')
-      const response = await api.acceptQuote(accepted.id, renter.data)
+      if (!renter || typeof renter === 'string') throw new Error('Sign in as a renter.')
+      const response = await api.acceptQuote(accepted.id, renter)
       if (response.status === 412) {
         const problem = response.data
         if (problem && typeof problem === 'object' && 'type' in problem && problem.type === priceChangedType) {
@@ -179,10 +179,11 @@ function StayQuote({ id, checkIn, checkOut, canRequest, checkingEstimate }: Requ
         {hold.data && <p>{expiredHoldId === hold.data.quoteId ? 'Your hold has expired.' :
           `Your dates are held for ${formatGrosz(hold.data.totalGrosz)} until ${new Date(hold.data.expiresAt).toLocaleTimeString()}.`}</p>}
         {hold.isError && <Alert color="red">{hold.error.message}</Alert>}
-        {currentQuote && !hold.data && currentQuote.id !== expiredQuoteId && renter.data && typeof renter.data === 'object' && (
+        {hold.data && expiredHoldId !== hold.data.quoteId && <Link to="/trips">Continue to checkout</Link>}
+        {currentQuote && !hold.data && currentQuote.id !== expiredQuoteId && renter && typeof renter === 'object' && (
           <Button type="button" disabled={hold.isPending} onClick={() => hold.mutate(currentQuote)}>Hold dates for 10 minutes</Button>
         )}
-        {currentQuote && renter.data === 'signed-out' && <p><a href="/login">Sign in as a renter to hold dates</a></p>}
+        {currentQuote && renter === 'signed-out' && <p><a href="/login">Sign in as a renter to hold dates</a></p>}
         {quote.isPending && <p>Requesting a price quote…</p>}
         {quote.isError && <Alert color="red">{quote.error.message}</Alert>}
         {currentQuote && !hold.data && (currentQuote.id === expiredQuoteId ? <p>This quote has expired.</p> : (
