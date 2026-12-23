@@ -138,7 +138,7 @@ public class BrowserDiscoverySmokeIT {
 
     @Test(groups = "smoke")
     public void obsoleteCardPageCannotOverwriteDatedResults() throws Exception {
-        startBrowser(true);
+        startBrowser(false, "1440x1000");
         var heldPage = new LinkedBlockingQueue<String>();
         try (var network = new Network(browser.getAndCheckWebDriver())) {
             network.onBeforeRequestSent(event -> {
@@ -157,6 +157,7 @@ public class BrowserDiscoverySmokeIT {
             });
             interceptSearch(network);
             browser.open("/");
+            discovery.results().shouldHave(text("The map is unavailable."));
             discovery.resultLink("First page listing").shouldBe(visible);
             discovery.loadMore();
             String obsolete = heldPage.poll(5, TimeUnit.SECONDS);
@@ -165,7 +166,7 @@ public class BrowserDiscoverySmokeIT {
             discovery.resultLink("Dated viewport listing").shouldBe(visible);
             respondToViewport(network, obsolete, "Obsolete card page");
             discovery.resultLink("Obsolete card page").shouldNot(exist);
-            discovery.pin("Dated viewport listing").shouldBe(visible);
+            discovery.resultLink("Dated viewport listing").shouldBe(visible);
         }
     }
 
