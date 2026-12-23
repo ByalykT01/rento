@@ -233,7 +233,9 @@ public class BrowserDiscoverySmokeIT {
         renter.quoteButton().shouldBe(visible).sendKeys(Keys.ENTER);
         renter.holdButton().shouldBe(visible).sendKeys(Keys.ENTER);
         browser.$("body").shouldHave(text("Your dates are held"));
-        browser.$("main a[href='/trips']").shouldBe(visible).sendKeys(Keys.ENTER);
+        browser.$$("main a").findBy(exactText("Continue to checkout")).shouldBe(visible).sendKeys(Keys.ENTER);
+        browser.$("h1").shouldHave(exactText("Trips"));
+        assertThat(browser.getWebDriver().getCurrentUrl()).contains("/trips?hold=");
         renter.payButton("/listings/" + listing).shouldBe(visible).sendKeys(Keys.ENTER);
         renter.booking(title).row().shouldHave(text("Confirmed"));
     }
