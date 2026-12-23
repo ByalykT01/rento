@@ -4,6 +4,7 @@ import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { Loading, PageError } from './PageState'
 import { useSession } from './session'
+import { takeCheckout } from './checkoutReturn'
 import { takeReservation } from './reservationReturn'
 
 export function Shell() {
@@ -14,6 +15,13 @@ export function Shell() {
   useEffect(() => {
     if ((!renterSession || typeof renterSession !== 'object') && (!ownerSession || typeof ownerSession !== 'object')) return
     const pending = takeReservation()
+    if (renterSession && typeof renterSession === 'object') {
+      const checkout = takeCheckout(renterSession.username)
+      if (checkout && ['/', '/trips'].includes(window.location.pathname)) {
+        void navigate({ to: '/trips', search: { hold: checkout }, replace: true })
+        return
+      }
+    }
     if (pending && renterSession && typeof renterSession === 'object' && window.location.pathname === '/') {
       void navigate({ to: '/listings/$id', params: { id: pending.listingId },
         search: { checkIn: pending.checkIn, checkOut: pending.checkOut }, replace: true })

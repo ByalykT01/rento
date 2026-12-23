@@ -1,46 +1,68 @@
 import { ActiveHoldsError, activeHoldsKey, useActiveHolds } from './activeHoldsQuery'
 import { EmptyState, Loading } from './PageState'
 import { api, isAuthError, isSuccess } from './api'
-import { Alert, Button, Card, Group, Stack, Text, Title } from '@mantine/core'
+import { Alert, Badge, Button, Card, Group, Modal, Stack, Text, Title } from '@mantine/core'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { formatExpiry, formatGrosz } from './stayFormatting'
 import { useListing } from './listingQuery'
-
+import { bookingStatus, refundStatuses } from './tripStatus'
+import { isTripAuthError, retryTripRequest, TripsRequestError } from './tripRequest'
+import { BookingLocation } from './BookingLocation'
+import { ProviderCheckout } from './ProviderCheckout'
+import { propertyDay } from './propertyDay'
 import type { components } from './api.generated'
 import type { RenterSession } from './session'
 
 type Booking = components['schemas']['Booking']
 type DemoPayment = components['schemas']['DemoPayment']
-
-const bookingLabels = {
-  CAPTURE_PENDING: 'Payment pending…',
-  CONFIRMED: 'Confirmed',
-  CANCELLED: 'Cancelled',
-  PAYMENT_FAILED: 'Payment failed',
-}
+type Hold = components['schemas']['Hold']
 
 function amount(stay: Pick<Booking, 'totalGrosz'>) {
   return formatGrosz(stay.totalGrosz)
 }
 
-type Hold = components['schemas']['Hold']
-
 export function ActiveHolds({ session, selectedHold }: { session: RenterSession; selectedHold?: string }) {
   const { username } = session
   const client = useQueryClient()
   const holds = useActiveHolds(session)
-  const visibleHolds = holds.isSuccess ? holds.data.filter(hold => !selectedHold || hold.quoteId === selectedHold) : []
+  const bookingsKey = ['bookings', username]
   const bookings = useQuery({
-    queryKey: ['bookings', username],
+    queryKey: bookingsKey,
     queryFn: async ({ signal }): Promise<Booking[]> => {
       const response = await api.bookings(signal)
-      if (!isSuccess(response.status)) throw new Error('Could not load your bookings.')
+      if (!isSuccess(response.status)) throw new TripsRequestError(response.status, 'Could not load your bookings.')
       return response.data
     },
-    refetchInterval: query => query.state.data?.some(row => row.status === 'CAPTURE_PENDING' || row.refund?.status === 'PENDING') ? 1000 : false,
+    retry: retryTripRequest,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: query => !isTripAuthError(query.state.error)
+      && query.state.data?.some(row => row.status === 'CAPTURE_PENDING' || row.refund?.status === 'PENDING') ? 1000 : false,
   })
+  const visibleHolds = holds.isSuccess ? holds.data.filter(hold => !selectedHold || hold.quoteId === selectedHold) : []
+  const allBookings = bookings.isSuccess ? bookings.data : []
+  const selectedBooking = allBookings.find(booking => booking.id === selectedHold)
+  // A disappearing hold may have become a booking while the attempt observer was unmounted.
+  useEffect(() => {
+    void client.invalidateQueries({ queryKey: ['bookings', username] })
+  }, [client, username, holds.data])
+
+  const [refreshing, setRefreshing] = useState(false)
+  async function refreshTrips() {
+    setRefreshing(true)
+    try {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: activeHoldsKey(username) }),
+        client.invalidateQueries({ queryKey: bookingsKey }),
+        client.invalidateQueries({ queryKey: ['payment-attempt', username] }),
+        client.invalidateQueries({ queryKey: ['booking-location', username] }),
+      ])
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
   const checkout = useMutation({
     mutationFn: async ({ id, outcome }: { id: string } & DemoPayment) => {
       const response = await api.payBooking(id, { outcome }, session)
@@ -48,25 +70,35 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
       if (response.status === 409) throw new Error('The owner withdrew this listing before payment.')
       if (response.status === 503) throw new Error('Your booking could not be verified. Check your bookings before trying again.')
       if (response.status === 410 || response.status === 404) throw new Error('Your hold is no longer available.')
+      if (isAuthError(response.status)) throw new Error('Sign in again to continue checkout.')
       if (!isSuccess(response.status)) throw new Error('Could not confirm payment. Check your bookings or try again.')
     },
     onSettled: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: activeHoldsKey(username) }),
-        client.invalidateQueries({ queryKey: ['bookings', username] }),
+        client.invalidateQueries({ queryKey: bookingsKey }),
       ])
     },
   })
+
+  const [cancellingId, setCancellingId] = useState<string>()
+  const cancelling = allBookings.find(booking => booking.id === cancellingId)
   const cancellation = useMutation({
     mutationFn: async (id: string) => {
       const response = await api.cancelBooking(id, session)
       if (response.status === 409) throw new Error('This booking can no longer be cancelled.')
-      if (response.status === 401 || response.status === 403) throw new Error('Sign in again to cancel your booking.')
+      if (isAuthError(response.status)) throw new Error('Sign in again to cancel your booking.')
       if (!isSuccess(response.status)) throw new Error('Could not cancel your booking. Check your bookings or try again.')
+      return response.data
+    },
+    onSuccess: async cancelled => {
+      await client.cancelQueries({ queryKey: bookingsKey })
+      client.setQueryData<Booking[]>(bookingsKey, rows => rows?.map(row => row.id === cancelled.id ? cancelled : row))
+      setCancellingId(undefined)
     },
     onSettled: async () => {
       await Promise.all([
-        client.invalidateQueries({ queryKey: ['bookings', username] }),
+        client.invalidateQueries({ queryKey: bookingsKey }),
         client.invalidateQueries({ queryKey: ['owner-bookings'] }),
         client.invalidateQueries({ queryKey: ['listings'] }),
         client.invalidateQueries({ queryKey: ['listing'] }),
@@ -74,152 +106,142 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
     },
   })
 
-  function cancelBooking(booking: Booking) {
-    if (window.confirm(`Cancel your booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}?${booking.checkoutMode === 'PROVIDER' ? ` A full refund of ${amount(booking)} will be requested.` : ''}`)) {
-      cancellation.mutate(booking.id)
-    }
-  }
+  const today = propertyDay()
+  const otherBookings = allBookings.filter(booking => booking.id !== selectedBooking?.id)
+  const inProgress = otherBookings.filter(booking => booking.status === 'CAPTURE_PENDING')
+  const upcoming = otherBookings.filter(booking => booking.status === 'CONFIRMED' && booking.checkOut > today)
+  const history = otherBookings.filter(booking => booking.status === 'CANCELLED' || booking.status === 'PAYMENT_FAILED'
+    || (booking.status === 'CONFIRMED' && booking.checkOut <= today))
+  const bookingGroups = [
+    { title: 'Selected booking', rows: selectedBooking ? [selectedBooking] : [] },
+    { title: 'Payment in progress', rows: inProgress },
+    { title: 'Upcoming and current stays', rows: upcoming },
+    { title: 'Past and unsuccessful stays', rows: history },
+  ]
 
   return <>
+    <Group justify="space-between" align="center">
+      <Text size="sm" c="var(--muted)">Manage reservations, payments and your stays.</Text>
+      <Button variant="default" size="sm" loading={refreshing} onClick={() => void refreshTrips()}>Refresh trips</Button>
+    </Group>
     {(holds.isPending || bookings.isPending) && <Loading />}
-    {holds.data?.length === 0 && bookings.data?.length === 0 &&
+    {holds.isSuccess && bookings.isSuccess && holds.data.length === 0 && bookings.data.length === 0 &&
       <EmptyState>No trips yet. <Link to="/">Find a rental</Link> to reserve your dates.</EmptyState>}
     {holds.isError && <Alert color="red">
       <Stack gap="xs">
         <Text>Could not load your holds.</Text>
         {holds.error instanceof ActiveHoldsError && isAuthError(holds.error.status)
           ? <a href="/login">Sign in again</a>
-          : <Button variant="light" onClick={() => void holds.refetch()}>Check again</Button>}
+          : <Button size="sm" variant="light" onClick={() => void holds.refetch()}>Check again</Button>}
       </Stack>
     </Alert>}
     {selectedHold && <Group justify="space-between">
       <Title order={2}>Selected reservation</Title>
       <Link to="/trips" search={{}}>View all holds</Link>
     </Group>}
-    {selectedHold && holds.isSuccess && visibleHolds.length === 0 &&
+    {selectedHold && holds.isSuccess && bookings.isSuccess && visibleHolds.length === 0 && !selectedBooking &&
       <Alert color="yellow">This reservation is no longer active. Check your bookings below or view all holds.</Alert>}
-    {!!visibleHolds.length && <Stack component="section" gap="md">{!selectedHold && <Title order={2}>Your active holds</Title>}<Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>{visibleHolds.map(hold => (
-      <Card component="li" key={hold.quoteId} withBorder padding="md">
-        <HoldListing hold={hold} />
-        <Text size="sm">{hold.checkIn} to {hold.checkOut}</Text>
-        <Text fw={600}>{amount(hold)}</Text>
-        <Text size="sm" c="var(--muted)">Held until <Text component="time" inherit dateTime={hold.expiresAt}>{formatExpiry(hold.expiresAt)}</Text> (Warsaw time)</Text>
-        {hold.checkoutMode === 'DEMO' ? <Group gap="sm" mt="sm">
-          <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</Button>
-          <Button type="button" variant="default" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</Button>
-        </Group> : <Stack gap="sm" mt="sm"><ProviderCheckout hold={hold} session={session} /></Stack>}
-      </Card>
-    ))}</Stack></Stack>}
+    {!!visibleHolds.length && <Stack component="section" gap="md">
+      {!selectedHold && <Title order={2}>Your active holds</Title>}
+      <Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>
+        {visibleHolds.map(hold => <Card component="li" key={hold.quoteId} withBorder padding="lg">
+          <Stack gap="sm">
+            <Group justify="space-between" align="flex-start">
+              <HoldListing hold={hold} />
+              <Badge tt="none" color="pine" variant="light">Dates held</Badge>
+            </Group>
+            <Text size="sm">{hold.checkIn} to {hold.checkOut}</Text>
+            <Text fw={700} size="lg">{amount(hold)}</Text>
+            <Text size="sm" c="var(--muted)">Held until <Text component="time" inherit dateTime={hold.expiresAt}>{formatExpiry(hold.expiresAt)}</Text> (Warsaw time)</Text>
+            {hold.checkoutMode === 'DEMO' ? <Stack gap="xs">
+              <Text size="sm" c="var(--muted)">Demo checkout · no real charge</Text>
+              <Group gap="sm">
+                <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</Button>
+                <Button type="button" variant="default" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</Button>
+              </Group>
+              {checkout.isPending && checkout.variables?.id === hold.quoteId && <Text role="status" size="sm">Checking demo payment…</Text>}
+            </Stack> : <ProviderCheckout hold={hold} session={session} />}
+          </Stack>
+        </Card>)}
+      </Stack>
+    </Stack>}
     {checkout.isError && <Alert color="red">{checkout.error.message}</Alert>}
-    {bookings.isError && <Alert color="red">Could not load your bookings.</Alert>}
-    {cancellation.isError && <Alert color="red">{cancellation.error.message}</Alert>}
-    {!!bookings.data?.length && <Stack component="section" gap="md" aria-live="polite"><Title order={2}>Your bookings</Title><Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>{bookings.data.map(booking => (
-      <Card component="li" key={booking.id} withBorder padding="md">
-        <Title order={3}>{booking.title}</Title>
-        <Text size="sm">{booking.checkIn} to {booking.checkOut} · {amount(booking)}</Text>
-        <Text fw={600}>{booking.checkoutMode === 'DEMO' && booking.status === 'CAPTURE_PENDING'
-          ? 'Processing demo payment…' : booking.refund?.purpose === 'FAILED_BOOKING' ? 'Booking could not be fulfilled' : bookingLabels[booking.status]}</Text>
-        {booking.refund && <Text size="sm">Refund {amount(booking.refund)} · {({ PENDING: 'Pending', REFUNDED: 'Refunded', REVIEW: 'Under review' })[booking.refund.status]}</Text>}
-        {booking.status === 'CONFIRMED' && <BookingLocation key={booking.id} id={booking.id} username={username} />}
-        {booking.cancellable && <>{' '}<Button type="button" variant="subtle" color="red" disabled={cancellation.isPending}
-          aria-label={`Cancel booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}`}
-          onClick={() => cancelBooking(booking)}>Cancel booking</Button></>}
-      </Card>
-    ))}</Stack></Stack>}
+    {bookings.isError && <Alert color="red">
+      <Stack gap="xs">
+        <Text>Could not load your bookings.</Text>
+        {isTripAuthError(bookings.error) ? <a href="/login">Sign in again</a>
+          : <Button size="sm" variant="light" onClick={() => void bookings.refetch()}>Check again</Button>}
+      </Stack>
+    </Alert>}
+    {cancellation.isError && !cancellingId && <Alert color="red">{cancellation.error.message}</Alert>}
+    {!!allBookings.length && <Stack component="section" gap="lg" aria-live="polite">
+      <Title order={2}>Your bookings</Title>
+      {bookingGroups.filter(group => group.rows.length > 0).map(group => <Stack key={group.title} gap="sm">
+        <Title order={3}>{group.title}</Title>
+        <Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>
+          {group.rows.map(booking => <BookingCard key={booking.id} booking={booking} username={username}
+            cancellationPending={cancellation.isPending && cancellation.variables === booking.id}
+            onCancel={() => { cancellation.reset(); setCancellingId(booking.id) }} />)}
+        </Stack>
+      </Stack>)}
+    </Stack>}
+    <Modal opened={!!cancellingId} onClose={() => {
+      if (!cancellation.isPending) setCancellingId(undefined)
+    }} title="Cancel booking?" centered closeOnClickOutside={!cancellation.isPending}
+      closeOnEscape={!cancellation.isPending} withCloseButton={!cancellation.isPending}>
+      <Stack gap="md">
+        {cancelling ? <>
+          <Text fw={600}>{cancelling.title}</Text>
+          <Text size="sm">{cancelling.checkIn} to {cancelling.checkOut}</Text>
+          <Text>Booking total <Text component="span" inherit fw={700}>{amount(cancelling)}</Text></Text>
+          <Text size="sm">Cancellation releases your dates and removes access to the private address.</Text>
+          <Text size="sm">{cancelling.checkoutMode === 'PROVIDER'
+            ? `A full refund of ${amount(cancelling)} will be requested. The payment provider must confirm it.`
+            : 'This is a demo booking. No real money was charged.'}</Text>
+        </> : <Text>This booking can no longer be verified. Refresh your trips before cancelling.</Text>}
+        {cancellation.isError && <Alert color="red">{cancellation.error.message}</Alert>}
+        <Group justify="flex-end">
+          <Button variant="default" disabled={cancellation.isPending} onClick={() => setCancellingId(undefined)}>Keep booking</Button>
+          <Button color="red" loading={cancellation.isPending} disabled={!cancelling?.cancellable}
+            onClick={() => cancelling && cancellation.mutate(cancelling.id)}>Confirm cancellation</Button>
+        </Group>
+      </Stack>
+    </Modal>
   </>
 }
-
 
 function HoldListing({ hold }: { hold: Hold }) {
   const listing = useListing(hold.unitId)
-  return <Link to="/listings/$id" params={{ id: hold.unitId }} search={{ checkIn: hold.checkIn, checkOut: hold.checkOut }}>
+  return <Text fw={600} component="span"><Link to="/listings/$id" params={{ id: hold.unitId }} search={{ checkIn: hold.checkIn, checkOut: hold.checkOut }}>
     {listing.data?.title ?? `Rental ${hold.unitId}`}
-  </Link>
+  </Link></Text>
 }
 
-const attemptLabels: Record<components['schemas']['PaymentAttempt']['status'], string> = {
-  CREATING: 'Starting checkout…',
-  AWAITING_AUTHORIZATION: 'Awaiting payment authorization…',
-  CAPTURE_PENDING: 'Payment pending…',
-  CAPTURED: 'Payment complete',
-  FAILED: 'Payment failed. Request a fresh quote.',
-  EXPIRED: 'Payment expired. Request a fresh quote.',
-}
-
-function ProviderCheckout({ hold, session }: { hold: Hold, session: RenterSession }) {
-  const client = useQueryClient()
-  const key = ['payment-attempt', session.username, hold.quoteId]
-  const attempt = useQuery({
-    queryKey: key,
-    gcTime: 0,
-    queryFn: async ({ signal }) => {
-      const response = await api.paymentAttempt(hold.quoteId, signal)
-      if (response.status === 404) return null
-      if (!isSuccess(response.status)) throw new Error('Could not check your payment.')
-      return response.data
-    },
-    refetchInterval: query => {
-      const status = query.state.data?.status
-      return !status || status === 'CREATING' || status === 'AWAITING_AUTHORIZATION' || status === 'CAPTURE_PENDING'
-        ? 1000 : false
-    },
-  })
-  const start = useMutation({
-    mutationFn: async () => {
-      const response = await api.startPaymentAttempt(hold.quoteId, session)
-      if (response.status === 410) throw new Error('Your hold expired. Request a fresh quote.')
-      if (response.status === 409) throw new Error('Checkout is no longer available for this hold.')
-      if (!isSuccess(response.status)) throw new Error('Could not start checkout. Check payment status before retrying.')
-      return response.data
-    },
-    onSuccess: data => client.setQueryData(key, data),
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
-  })
-  const paymentStatus = attempt.data?.status
-  useEffect(() => {
-    if (paymentStatus === 'CAPTURE_PENDING' || paymentStatus === 'CAPTURED'
-        || paymentStatus === 'FAILED' || paymentStatus === 'EXPIRED') {
-      void client.invalidateQueries({ queryKey: activeHoldsKey(session.username) })
-      void client.invalidateQueries({ queryKey: ['bookings', session.username] })
-    }
-  }, [client, paymentStatus, session.username])
-
-  return <>
-    {attempt.isPending && <span role="status">Checking checkout…</span>}
-    {attempt.isError && <Alert color="red">Could not check payment status. <Button onClick={() => void attempt.refetch()}>Retry</Button></Alert>}
-    {!attempt.isError && attempt.data === null &&
-      <Button type="button" disabled={start.isPending} onClick={() => start.mutate()}>Start checkout</Button>}
-    {!attempt.isError && paymentStatus && <span role="status">{attemptLabels[paymentStatus]}</span>}
-    {!attempt.isError && paymentStatus === 'AWAITING_AUTHORIZATION' && attempt.data?.checkoutUrl &&
-      <Button component="a" href={attempt.data.checkoutUrl}>Continue to payment</Button>}
-    {start.isError && !paymentStatus && <Alert color="red">{start.error.message}</Alert>}
-  </>
-}
-
-
-function BookingLocation({ id, username }: { id: string; username: string }) {
-  const [visible, setVisible] = useState(false)
-  const location = useQuery({
-    queryKey: ['booking-location', username, id],
-    enabled: visible,
-    gcTime: 0,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const response = await api.bookingLocation(id, signal)
-      if (response.status === 404) return null
-      if (!isSuccess(response.status)) throw new Error('Could not load the booking location.')
-      return response.data
-    },
-  })
-  return <>
-    {' '}<Button type="button" variant="subtle" aria-expanded={visible} onClick={() => setVisible(!visible)}>
-      {visible ? 'Hide address' : 'Show address'}
-    </Button>
-    {visible && <div aria-live="polite">
-      {location.isFetching ? <Text>Loading address…</Text>
-        : location.isError ? <Alert color="red">{location.error.message}</Alert>
-          : location.data ? <Text>{location.data.address} · {location.data.latitude}, {location.data.longitude}</Text>
-            : <Text>No private address is available for this stay.</Text>}
-    </div>}
-  </>
+function BookingCard({ booking, username, cancellationPending, onCancel }: {
+  booking: Booking; username: string; cancellationPending: boolean; onCancel: () => void
+}) {
+  const status = bookingStatus(booking)
+  const refund = booking.refund
+  return <Card component="li" withBorder padding="lg">
+    <Stack gap="sm">
+      <Title order={4}>{booking.title}</Title>
+      <Text size="sm">{booking.checkIn} to {booking.checkOut} · {amount(booking)}</Text>
+      <Badge tt="none" color={status.color} variant="light" size="lg" w="fit-content">{status.label}</Badge>
+      {status.detail && <Text size="sm">{status.detail}</Text>}
+      {refund && <Stack gap="xs" p="sm" bg="var(--mantine-color-gray-0)">
+        <Group justify="space-between" gap="xs">
+          <Text fw={600}>Refund {amount(refund)}</Text>
+          <Badge tt="none" color={refundStatuses[refund.status].color} variant="light">{refundStatuses[refund.status].label}</Badge>
+        </Group>
+        <Text size="sm">{refundStatuses[refund.status].detail}</Text>
+      </Stack>}
+      {booking.status === 'CONFIRMED' && booking.checkOut > propertyDay() && !cancellationPending &&
+        <BookingLocation id={booking.id} username={username} />}
+      {booking.cancellable && <Group>
+        <Button type="button" variant="subtle" color="red" disabled={cancellationPending}
+          aria-label={`Cancel booking for ${booking.title} from ${booking.checkIn} to ${booking.checkOut}`}
+          onClick={onCancel}>Cancel booking</Button>
+      </Group>}
+    </Stack>
+  </Card>
 }
