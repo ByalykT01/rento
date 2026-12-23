@@ -10,6 +10,10 @@ export function isSuccess(status: number) {
   return status >= 200 && status < 300
 }
 
+export function isAuthError(status: number) {
+  return status === 401 || status === 403
+}
+
 function csrf(session: Schema['Session']) {
   return { headers: { [session.csrfHeader]: session.csrfToken } }
 }
