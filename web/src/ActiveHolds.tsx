@@ -1,10 +1,12 @@
-import { activeHoldsKey, useActiveHolds } from './activeHoldsQuery'
+import { ActiveHoldsError, activeHoldsKey, useActiveHolds } from './activeHoldsQuery'
 import { EmptyState, Loading } from './PageState'
-import { api, isSuccess } from './api'
+import { api, isAuthError, isSuccess } from './api'
 import { Alert, Button, Card, Group, Stack, Text, Title } from '@mantine/core'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { formatExpiry, formatGrosz } from './stayFormatting'
+import { useListing } from './listingQuery'
 
 import type { components } from './api.generated'
 import type { RenterSession } from './session'
@@ -19,16 +21,17 @@ const bookingLabels = {
   PAYMENT_FAILED: 'Payment failed',
 }
 
-function amount(stay: Pick<Booking, 'currency' | 'totalGrosz'>) {
-  return new Intl.NumberFormat('en', { style: 'currency', currency: stay.currency }).format(stay.totalGrosz / 100)
+function amount(stay: Pick<Booking, 'totalGrosz'>) {
+  return formatGrosz(stay.totalGrosz)
 }
 
 type Hold = components['schemas']['Hold']
 
-export function ActiveHolds({ session }: { session: RenterSession }) {
+export function ActiveHolds({ session, selectedHold }: { session: RenterSession; selectedHold?: string }) {
   const { username } = session
   const client = useQueryClient()
   const holds = useActiveHolds(session)
+  const visibleHolds = holds.isSuccess ? holds.data.filter(hold => !selectedHold || hold.quoteId === selectedHold) : []
   const bookings = useQuery({
     queryKey: ['bookings', username],
     queryFn: async ({ signal }): Promise<Booking[]> => {
@@ -81,14 +84,26 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
     {(holds.isPending || bookings.isPending) && <Loading />}
     {holds.data?.length === 0 && bookings.data?.length === 0 &&
       <EmptyState>No trips yet. <Link to="/">Find a rental</Link> to reserve your dates.</EmptyState>}
-    {holds.isError && <Alert color="red">Could not load your holds.</Alert>}
-    {!!holds.data?.length && <Stack component="section" gap="md"><Title order={2}>Your active holds</Title><Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>{holds.data.map(hold => (
+    {holds.isError && <Alert color="red">
+      <Stack gap="xs">
+        <Text>Could not load your holds.</Text>
+        {holds.error instanceof ActiveHoldsError && isAuthError(holds.error.status)
+          ? <a href="/login">Sign in again</a>
+          : <Button variant="light" onClick={() => void holds.refetch()}>Check again</Button>}
+      </Stack>
+    </Alert>}
+    {selectedHold && <Group justify="space-between">
+      <Title order={2}>Selected reservation</Title>
+      <Link to="/trips" search={{}}>View all holds</Link>
+    </Group>}
+    {selectedHold && holds.isSuccess && visibleHolds.length === 0 &&
+      <Alert color="yellow">This reservation is no longer active. Check your bookings below or view all holds.</Alert>}
+    {!!visibleHolds.length && <Stack component="section" gap="md">{!selectedHold && <Title order={2}>Your active holds</Title>}<Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>{visibleHolds.map(hold => (
       <Card component="li" key={hold.quoteId} withBorder padding="md">
-        <Link to="/listings/$id" params={{ id: hold.unitId }} search={{ checkIn: hold.checkIn, checkOut: hold.checkOut }}>
-          {hold.checkIn} to {hold.checkOut}
-        </Link>
+        <HoldListing hold={hold} />
+        <Text size="sm">{hold.checkIn} to {hold.checkOut}</Text>
         <Text fw={600}>{amount(hold)}</Text>
-        <Text size="sm" c="var(--muted)">Held until {new Date(hold.expiresAt).toLocaleTimeString()}</Text>
+        <Text size="sm" c="var(--muted)">Held until <Text component="time" inherit dateTime={hold.expiresAt}>{formatExpiry(hold.expiresAt)}</Text> (Warsaw time)</Text>
         {hold.checkoutMode === 'DEMO' ? <Group gap="sm" mt="sm">
           <Button type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'APPROVE' })}>Pay with demo funds</Button>
           <Button type="button" variant="default" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</Button>
@@ -114,6 +129,13 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
   </>
 }
 
+
+function HoldListing({ hold }: { hold: Hold }) {
+  const listing = useListing(hold.unitId)
+  return <Link to="/listings/$id" params={{ id: hold.unitId }} search={{ checkIn: hold.checkIn, checkOut: hold.checkOut }}>
+    {listing.data?.title ?? `Rental ${hold.unitId}`}
+  </Link>
+}
 
 const attemptLabels: Record<components['schemas']['PaymentAttempt']['status'], string> = {
   CREATING: 'Starting checkout…',

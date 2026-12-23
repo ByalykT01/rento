@@ -1,7 +1,8 @@
-import { api, isSuccess } from './api'
+import { api, isAuthError, isSuccess } from './api'
 import { Alert, Anchor, Badge, Button, Divider, Group, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { propertyDay } from './propertyDay'
+import { formatGrosz, formatExpiry } from './stayFormatting'
 import { useEffect, useState, type SubmitEvent } from 'react'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -27,11 +28,6 @@ const pricingErrors: Partial<Record<number, string>> = {
   422: 'Price unavailable. Check again later or contact the owner.',
 }
 
-const pln = new Intl.NumberFormat('en', { style: 'currency', currency: 'PLN' })
-const warsawExpiry = new Intl.DateTimeFormat('en', {
-  timeZone: 'Europe/Warsaw', dateStyle: 'medium', timeStyle: 'short',
-})
-
 class ReservationError extends Error {
   constructor(readonly status: number, message: string) {
     super(message)
@@ -44,11 +40,10 @@ function pickerDate(value?: string) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined
 }
 
-function formatGrosz(grosz: number) {
-  const fraction = grosz % 100
-  return pln.formatToParts((grosz - fraction) / 100)
-    .map(part => part.type === 'fraction' ? String(fraction).padStart(2, '0') : part.value)
-    .join('')
+function validStayDates(checkIn?: string, checkOut?: string) {
+  if (!checkIn || !checkOut || !pickerDate(checkIn) || !pickerDate(checkOut)
+      || checkIn < propertyDay() || checkOut <= checkIn) return null
+  return { checkIn, checkOut }
 }
 
 export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
@@ -57,8 +52,7 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
   const renter = useRenterSession()
   const session = typeof renter === 'object' && renter !== null ? renter : undefined
   const holds = useActiveHolds(session)
-  const dates = checkIn && checkOut && pickerDate(checkIn) && pickerDate(checkOut)
-    && checkIn >= propertyDay() && checkOut > checkIn ? { checkIn, checkOut } : null
+  const dates = validStayDates(checkIn, checkOut)
   const [formState, setFormState] = useState<'applied' | 'editing' | 'invalid'>(
     (checkIn || checkOut) && !dates ? 'invalid' : 'applied',
   )
@@ -108,7 +102,7 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
       if (response.status === 410) {
         throw new ReservationError(410, 'This quote is no longer available. Request a new quote.')
       }
-      if (response.status === 403 || response.status === 401) {
+      if (isAuthError(response.status)) {
         throw new ReservationError(response.status, 'Sign in again to hold these dates.')
       }
       if (!isSuccess(response.status)) throw new ReservationError(response.status,
@@ -134,7 +128,13 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
 
   const busy = quote.isPending || hold.isPending
   const canRequest = estimate.isSuccess && typeof estimate.data !== 'string'
-  const currentQuote = quote.data
+  const quoteContradicted = !!quote.data && estimate.dataUpdatedAt > quote.submittedAt
+    && (typeof estimate.data === 'string' || (estimate.data && estimate.data.totalGrosz !== quote.data.price.totalGrosz))
+  const currentQuote = quoteContradicted ? undefined : quote.data
+  const resetQuote = quote.reset
+  useEffect(() => {
+    if (quoteContradicted && !hold.isPending) resetQuote()
+  }, [quoteContradicted, hold.isPending, resetQuote])
 
   function editDates() {
     setFormState('editing')
@@ -148,12 +148,13 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
     const fields = new FormData(event.currentTarget)
     const nextCheckIn = String(fields.get('checkIn') ?? '')
     const nextCheckOut = String(fields.get('checkOut') ?? '')
-    if (!pickerDate(nextCheckIn) || !pickerDate(nextCheckOut)
-        || nextCheckIn < propertyDay() || nextCheckIn >= nextCheckOut) {
+    if (!validStayDates(nextCheckIn, nextCheckOut)) {
       setFormState('invalid')
       return
     }
 
+    quote.reset()
+    hold.reset()
     setFormState('applied')
     if (nextCheckIn === checkIn && nextCheckOut === checkOut) {
       if (session) void holds.refetch()
@@ -179,7 +180,7 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
         {session && holds.isError && <Alert color="red" title="Could not check your holds">
           <Stack gap="xs">
             <Button size="sm" variant="light" onClick={() => void holds.refetch()}>Check again</Button>
-            {holds.error instanceof ActiveHoldsError && [401, 403].includes(holds.error.status)
+            {holds.error instanceof ActiveHoldsError && isAuthError(holds.error.status)
               ? <Anchor href="/login" onClick={() => dates && rememberReservation(id, dates)}>Sign in again</Anchor>
               : <Anchor component={Link} to="/trips">View your Trips</Anchor>}
           </Stack>
@@ -215,7 +216,7 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
           </Stack>}
           {hold.isError && <Alert color="red">{hold.error instanceof ReservationError
             ? hold.error.message : 'Could not confirm the hold. Check Trips or retry the same quote.'}
-            {hold.error instanceof ReservationError && [401, 403].includes(hold.error.status)
+            {hold.error instanceof ReservationError && isAuthError(hold.error.status)
               ? <Text><Anchor href="/login" onClick={() => rememberReservation(id, dates)}>Sign in again</Anchor></Text>
               : <Text><Anchor component={Link} to="/trips">View your Trips</Anchor></Text>}
           </Alert>}
@@ -225,7 +226,7 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
             <PriceSummary price={currentQuote.price} label="Quoted total" />
             <ExpiryNotice key={currentQuote.id} expiresAt={currentQuote.expiresAt} label="Quote expires at" />
             <Text size="sm" c="var(--muted)">Availability and price are checked when you hold the dates.</Text>
-            {session && <Button type="button" loading={hold.isPending} onClick={() => hold.mutate(currentQuote)}>
+            {session && <Button type="button" loading={hold.isPending} disabled={estimate.isFetching || quote.isPending} onClick={() => hold.mutate(currentQuote)}>
               Hold dates for 10 minutes
             </Button>}
             {renter === 'signed-out' && <Button component="a" href="/login" onClick={() => rememberReservation(id, dates)}>Sign in to hold dates</Button>}
@@ -262,7 +263,7 @@ function HeldStay({ hold }: { hold: Hold }) {
       <Text size="xl" fw={700}>{formatGrosz(hold.totalGrosz)}</Text>
     </Group>
     <ExpiryNotice expiresAt={hold.expiresAt} label="Held until" />
-    <Button component={Link} to="/trips">Continue to checkout</Button>
+    <Button renderRoot={props => <Link {...props} to="/trips" search={{ hold: hold.quoteId }} />}>Continue to checkout</Button>
   </Stack>
 }
 
@@ -274,7 +275,7 @@ function ExpiryNotice({ expiresAt, label }: { expiresAt: string; label: string }
   }, [expiresAt])
 
   return <Stack gap={4}>
-    <Text size="sm">{label} <Text component="time" inherit fw={600} dateTime={expiresAt}>{warsawExpiry.format(new Date(expiresAt))}</Text> (Warsaw time)</Text>
+    <Text size="sm">{label} <Text component="time" inherit fw={600} dateTime={expiresAt}>{formatExpiry(expiresAt)}</Text> (Warsaw time)</Text>
     {elapsed && <Text size="sm" c="var(--muted)">The displayed expiry time has passed. The server will check whether it is still available.</Text>}
   </Stack>
 }

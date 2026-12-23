@@ -1,7 +1,8 @@
 import { api, isSuccess } from './api'
 import { Alert, Button, Container, Grid, Group, Stack, Title, Text } from '@mantine/core'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useSearch, useNavigate } from '@tanstack/react-router'
+import { useListing } from './listingQuery'
 import { ListingGallery } from './ListingGallery'
 import { StayEstimate } from './StayEstimate'
 import { useRenterSession, type RenterSession } from './session'
@@ -9,16 +10,7 @@ import { useRenterSession, type RenterSession } from './session'
 export function ListingPage() {
   const { id } = useParams({ from: '/listings/$id' })
   const { checkIn, checkOut } = useSearch({ from: '/listings/$id' })
-  const listing = useQuery({
-    queryKey: ['listing', id],
-    gcTime: 0,
-    queryFn: async ({ signal }) => {
-      const response = await api.listing(id, signal)
-      if (response.status === 404 || response.status === 400) return null
-      if (!isSuccess(response.status)) throw new Error('Could not load listing')
-      return response.data
-    },
-  })
+  const listing = useListing(id)
 
   const rental = listing.data
 
@@ -46,7 +38,7 @@ export function ListingPage() {
                 </Stack>
               </Grid.Col>
               <Grid.Col span={{ base: 12, md: rental.photos.length ? 5 : 6 }}>
-                <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={id} checkIn={checkIn} checkOut={checkOut} />
+                <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={rental.id} checkIn={checkIn} checkOut={checkOut} />
               </Grid.Col>
             </Grid>
           </Stack>

@@ -35,6 +35,9 @@ const messagesRoute = createRoute({
 const tripsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/trips',
+  validateSearch: (search: Record<string, unknown>): { hold?: string } => ({
+    hold: typeof search.hold === 'string' ? search.hold : undefined,
+  }),
   component: lazyRouteComponent(() => import('./Trips'), 'Trips'),
 })
 export const router = createRouter({

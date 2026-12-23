@@ -36,7 +36,7 @@ export function Shell() {
             <Anchor component={Link} className="brand" to="/">Rento</Anchor>
             <Group component="nav" gap="lg" aria-label="Main">
               <Link to="/" activeOptions={{ exact: true }}>Browse rentals</Link>
-              {renter && !guest && <Link to="/trips">Trips</Link>}
+              {renter && !guest && <Link to="/trips" search={{}}>Trips</Link>}
               {owner && <Link to="/owner">{guest ? 'Owner dashboard' : 'Listings'}</Link>}
               {username && <Link to="/messages" search={{}}>Messages</Link>}
             </Group>
