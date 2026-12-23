@@ -19,6 +19,7 @@ import org.openqa.selenium.WindowType;
 import org.openqa.selenium.bidi.module.Network;
 import org.openqa.selenium.bidi.network.AddInterceptParameters;
 import org.openqa.selenium.bidi.network.ContinueRequestParameters;
+import org.openqa.selenium.bidi.network.ProvideResponseParameters;
 import org.openqa.selenium.bidi.network.InterceptPhase;
 import org.openqa.selenium.bidi.network.UrlPattern;
 import org.openqa.selenium.chrome.ChromeOptions;
@@ -103,17 +104,28 @@ public class BrowserSmokeIT {
             row.$("input[type=file]").uploadFile(file.toFile());
             row.$$("button").findBy(exactText("Upload photo")).click();
             row.$("img[alt='Photo 1']").shouldHave(image);
+            row.$("input[type=file]").uploadFile(file.toFile());
+            row.$$("button").findBy(exactText("Upload photo")).click();
+            row.$("img[alt='Photo 2']").shouldHave(image);
             row.$$("button").findBy(exactText("Publish")).click();
             row.$$("a").findBy(exactText("View listing")).click();
 
             var published = browser.$("[aria-label='Listing photos'] img").shouldHave(image);
             String photoUrl = published.getAttribute("src");
+            var gallery = browser.$("[aria-label='Listing photos']");
+            gallery.$$("button").findBy(exactText("Next photo")).click();
+            gallery.$("img[alt='" + title + ", photo 2']").shouldHave(image);
+            gallery.shouldHave(text("2 of 2"));
+            gallery.$$("button").findBy(exactText("Previous photo")).click();
+            gallery.$("img[alt='" + title + ", photo 1']").shouldHave(image);
             var request = SmokeDeployment.request();
             request.get(photoUrl).then().statusCode(200).contentType("image/jpeg");
 
             browser.open("/owner");
             row.$$("button").findBy(exactText("Unpublish")).click();
             row.$$("button").findBy(exactText("Manage photos")).click();
+            row.$("button[aria-label='Remove photo 2']").click();
+            row.$("img[alt='Photo 2']").shouldNot(exist);
             row.$("button[aria-label='Remove photo 1']").click();
             row.shouldHave(text("No photos yet."));
             row.$$("button").findBy(exactText("Publish")).click();
@@ -121,6 +133,10 @@ public class BrowserSmokeIT {
             browser.$("h1").shouldHave(exactText(title));
             browser.$("[aria-label='Listing photos']").shouldNot(exist);
             request.get(photoUrl).then().statusCode(404);
+            deployment.setPublication(owner, listing, false).then().statusCode(200);
+            browser.refresh();
+            browser.$("h1").shouldHave(exactText("Rental unavailable"));
+            browser.$("main a[href='/']").shouldBe(visible);
         } finally {
             Files.deleteIfExists(file);
             deployment.setPublication(owner, listing, false).then().statusCode(200);
@@ -280,6 +296,102 @@ public class BrowserSmokeIT {
     }
 
     @Test(groups = "smoke")
+    public void changedPriceAndUnavailableDatesRequireAnotherReview() {
+        var owner = deployment.signIn(deployment.owner);
+        var account = deployment.signIn(deployment.renter);
+        String title = "Quote review " + UUID.randomUUID();
+        String listing = deployment.createPrivateDraft(owner, title, "Fictional 11, Warsaw")
+                .then().statusCode(201).extract().path("id");
+        deployment.setPublication(owner, listing, true).then().statusCode(200);
+        LocalDate checkIn = LocalDate.now().plusDays(21);
+        var dates = Map.of("checkIn", checkIn.toString(), "checkOut", checkIn.plusDays(2).toString());
+        String path = "/listings/" + listing + "?checkIn=" + checkIn + "&checkOut=" + checkIn.plusDays(2);
+
+        renter.signIn(deployment.renter);
+        browser.open(path);
+        var panel = browser.$("[aria-labelledby='estimate-heading']");
+        renter.quoteButton().click();
+        panel.shouldHave(text("Quoted total"), text("500.00"));
+
+        deployment.setPublication(owner, listing, false).then().statusCode(200);
+        requestAs(owner).contentType(JSON).body(Map.of("title", title, "nightlyRatePln", 300,
+                        "privateLocation", Map.of("address", "Fictional 11, Warsaw", "longitude", 21.013, "latitude", 52.249)))
+                .put("/api/owner/listings/{id}", listing).then().statusCode(200);
+        deployment.setPublication(owner, listing, true).then().statusCode(200);
+
+        renter.holdButton().click();
+        panel.shouldHave(text("The rate changed"));
+        renter.holdButton().shouldNot(exist);
+        assertNoHold(account, listing);
+        renter.quoteButton().click();
+        panel.shouldHave(text("Quoted total"), text("600.00"));
+
+        String block = requestAs(owner).contentType(JSON).body(dates)
+                .post("/api/owner/listings/{id}/blocks", listing).then().statusCode(201).extract().path("id");
+        renter.holdButton().click();
+        panel.shouldHave(text("These dates are no longer available"));
+        renter.holdButton().shouldNot(exist);
+        assertNoHold(account, listing);
+
+        requestAs(owner).delete("/api/owner/listings/{id}/blocks/{blockId}", listing, block).then().statusCode(204);
+        panel.$$("button").findBy(exactText("Check availability again")).click();
+        renter.quoteButton().click();
+        panel.shouldHave(text("Quoted total"), text("600.00"));
+        renter.holdButton().click();
+        panel.shouldHave(text("Your dates are held"), text("600.00"));
+    }
+
+    @Test(groups = "smoke")
+    public void signInReturnsToStayAndExpiredQuoteCanBeReplaced() {
+        var owner = deployment.signIn(deployment.owner);
+        String title = "Sign-in stay " + UUID.randomUUID();
+        String listing = deployment.createPrivateDraft(owner, title, "Fictional 12, Warsaw")
+                .then().statusCode(201).extract().path("id");
+        deployment.setPublication(owner, listing, true).then().statusCode(200);
+        LocalDate checkIn = LocalDate.now().plusDays(28);
+        String path = "/listings/" + listing + "?checkIn=" + checkIn + "&checkOut=" + checkIn.plusDays(2);
+        browser.open(path);
+        var panel = browser.$("[aria-labelledby='estimate-heading']");
+        renter.quoteButton().click();
+        panel.$$("a").findBy(exactText("Sign in to hold dates")).click();
+        browser.$("#username").setValue(deployment.renter.username());
+        browser.$("#password").setValue(deployment.renter.password());
+        browser.$("button[type=submit]").click();
+        renter.listingHeading().shouldHave(exactText(title));
+        assertThat(browser.getWebDriver().getCurrentUrl()).contains("checkIn=" + checkIn, "checkOut=" + checkIn.plusDays(2));
+        renter.holdButton().shouldNot(exist);
+        renter.quoteButton().click();
+
+        var expired = new AtomicBoolean();
+        try (var network = new Network(browser.getWebDriver())) {
+            network.onBeforeRequestSent(event -> {
+                if (!event.isBlocked()) return;
+                String request = event.getRequest().getRequestId();
+                if (event.getRequest().getUrl().startsWith(BASE_URL + "/api/renter/holds/")
+                        && expired.compareAndSet(false, true)) {
+                    network.provideResponse(new ProvideResponseParameters(request).statusCode(410));
+                } else {
+                    network.continueRequest(new ContinueRequestParameters(request));
+                }
+            });
+            String intercept = network.addIntercept(new AddInterceptParameters(InterceptPhase.BEFORE_REQUEST_SENT));
+            renter.holdButton().click();
+            panel.shouldHave(text("This quote is no longer available"));
+            renter.holdButton().shouldNot(exist);
+            network.removeIntercept(intercept);
+        }
+        assertThat(expired).isTrue();
+        renter.quoteButton().click();
+        renter.holdButton().click();
+        panel.shouldHave(text("Your dates are held"));
+    }
+
+    private void assertNoHold(SmokeDeployment.Session account, String listing) {
+        var active = requestAs(account).get("/api/renter/holds").then().statusCode(200).extract().response();
+        assertThat(active.jsonPath().getList("unitId", String.class)).doesNotContain(listing);
+    }
+
+    @Test(groups = "smoke")
     public void renterCanRevealConfirmedAddressUntilCancellation() {
         String title = "Browser smoke studio " + UUID.randomUUID();
         String address = "Fictional 7, Warsaw";
@@ -296,9 +408,13 @@ public class BrowserSmokeIT {
         browser.$("body").shouldNotHave(text(address));
         renter.quoteButton().click();
         renter.holdButton().click();
-        browser.$("body").shouldHave(text("Your dates are held"));
-
-        browser.$("main a[href='/trips']").click();
+        var panel = browser.$("[aria-labelledby='estimate-heading']").shouldHave(text("Your dates are held"));
+        String heldUntil = panel.$("time").getAttribute("datetime");
+        browser.refresh();
+        panel.shouldHave(text("Your dates are held"));
+        assertThat(panel.$("time").getAttribute("datetime")).isEqualTo(heldUntil);
+        renter.quoteButton().shouldNot(exist);
+        browser.$$("a").findBy(exactText("Continue to checkout")).click();
         renter.payButton(listingPath).click();
         var booking = renter.booking(title);
         booking.button("Show address").click();
