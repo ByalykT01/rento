@@ -64,7 +64,7 @@ export function ProviderCheckout({ hold, session }: { hold: Hold, session: Rente
     {!attempt.isError && attempt.data === null &&
       <Button type="button" loading={start.isPending} disabled={attempt.isFetching} onClick={() => start.mutate()}>Start checkout</Button>}
     {!attempt.isError && paymentStatus && <Stack gap={4} role="status">
-      <Badge tt="none" color={paymentStatuses[paymentStatus].color} c={`${paymentStatuses[paymentStatus].color}.9`} size="lg" w="fit-content" variant="light">{paymentStatuses[paymentStatus].label}</Badge>
+      <Badge tt="none" color={paymentStatuses[paymentStatus].color} c="var(--ink)" size="lg" w="fit-content" variant="light">{paymentStatuses[paymentStatus].label}</Badge>
       {paymentStatuses[paymentStatus].detail && <Text size="sm">{paymentStatuses[paymentStatus].detail}</Text>}
       {paymentStatus === 'AWAITING_AUTHORIZATION' && !attempt.data?.checkoutUrl &&
         <Text size="sm">The payment link is currently unavailable. Check again for an update.</Text>}

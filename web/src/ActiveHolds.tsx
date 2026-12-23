@@ -226,12 +226,12 @@ function BookingCard({ booking, username, cancellationPending, onCancel }: {
     <Stack gap="sm">
       <Title order={4}>{booking.title}</Title>
       <Text size="sm">{booking.checkIn} to {booking.checkOut} · {amount(booking)}</Text>
-      <Badge tt="none" color={status.color} c={`${status.color}.9`} variant="light" size="lg" w="fit-content">{status.label}</Badge>
+      <Badge tt="none" color={status.color} c="var(--ink)" variant="light" size="lg" w="fit-content">{status.label}</Badge>
       {status.detail && <Text size="sm">{status.detail}</Text>}
       {refund && <Stack gap="xs" p="sm" bg="var(--mantine-color-gray-0)">
         <Group justify="space-between" gap="xs">
           <Text fw={600}>Refund {amount(refund)}</Text>
-          <Badge tt="none" color={refundStatuses[refund.status].color} c={`${refundStatuses[refund.status].color}.9`} variant="light">{refundStatuses[refund.status].label}</Badge>
+          <Badge tt="none" color={refundStatuses[refund.status].color} c="var(--ink)" variant="light">{refundStatuses[refund.status].label}</Badge>
         </Group>
         <Text size="sm">{refundStatuses[refund.status].detail}</Text>
       </Stack>}
