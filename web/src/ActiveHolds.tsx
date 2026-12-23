@@ -67,14 +67,15 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
   }
 
   const checkout = useMutation({
+    networkMode: 'always',
     mutationFn: async ({ id, outcome }: { id: string } & DemoPayment) => {
       const response = await api.payBooking(id, { outcome }, session)
-      if (response.status === 402) throw new Error('Demo payment declined. You can retry while the hold is active.')
-      if (response.status === 409) throw new Error('The owner withdrew this listing before payment.')
-      if (response.status === 503) throw new Error('Your booking could not be verified. Check your bookings before trying again.')
-      if (response.status === 410 || response.status === 404) throw new Error('Your hold is no longer available.')
-      if (isAuthError(response.status)) throw new Error('Sign in again to continue checkout.')
-      if (!isSuccess(response.status)) throw new Error('Could not confirm payment. Check your bookings or try again.')
+      if (response.status === 402) throw new TripsRequestError(response.status, 'Demo payment declined. You can retry while the hold is active.')
+      if (response.status === 409) throw new TripsRequestError(response.status, 'The owner withdrew this listing before payment.')
+      if (response.status === 503) throw new TripsRequestError(response.status, 'Your booking could not be verified. Check your bookings before trying again.')
+      if (response.status === 410 || response.status === 404) throw new TripsRequestError(response.status, 'Your hold is no longer available.')
+      if (isAuthError(response.status)) throw new TripsRequestError(response.status, 'Sign in again to continue checkout.')
+      if (!isSuccess(response.status)) throw new TripsRequestError(response.status, 'Could not confirm payment. Check your bookings or try again.')
     },
     onSettled: async () => {
       await Promise.all([
@@ -85,21 +86,22 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
   })
 
   const [cancellingId, setCancellingId] = useState<string>()
-  const cancelling = allBookings.find(booking => booking.id === cancellingId)
+  const cancelling = allBookings.find(booking => booking.id === cancellingId && booking.cancellable)
   const cancellation = useMutation({
+    networkMode: 'always',
     mutationFn: async (id: string) => {
       const response = await api.cancelBooking(id, session)
-      if (response.status === 409) throw new Error('This booking can no longer be cancelled.')
-      if (isAuthError(response.status)) throw new Error('Sign in again to cancel your booking.')
-      if (!isSuccess(response.status)) throw new Error('Could not cancel your booking. Check your bookings or try again.')
+      if (response.status === 409) throw new TripsRequestError(response.status, 'This booking can no longer be cancelled.')
+      if (isAuthError(response.status)) throw new TripsRequestError(response.status, 'Sign in again to cancel your booking.')
+      if (!isSuccess(response.status)) throw new TripsRequestError(response.status, 'Could not verify cancellation. Refresh trips before trying again.')
       return response.data
     },
     onSuccess: async cancelled => {
       await client.cancelQueries({ queryKey: bookingsKey })
       client.setQueryData<Booking[]>(bookingsKey, rows => rows?.map(row => row.id === cancelled.id ? cancelled : row))
-      setCancellingId(undefined)
     },
     onSettled: async () => {
+      setCancellingId(undefined)
       await Promise.all([
         client.invalidateQueries({ queryKey: bookingsKey }),
         client.invalidateQueries({ queryKey: ['owner-bookings'] }),
@@ -109,6 +111,8 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
     },
   })
 
+  const cancellationFailed = cancellation.isError &&
+    !allBookings.some(row => row.id === cancellation.variables && row.status === 'CANCELLED')
   const today = propertyDay()
   const otherBookings = allBookings.filter(booking => booking.id !== selectedBooking?.id)
   const inProgress = otherBookings.filter(booking => booking.status === 'CAPTURE_PENDING')
@@ -168,7 +172,9 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
         </Card>)}
       </Stack>
     </Stack>}
-    {checkout.isError && !bookedIds.has(checkout.variables.id) && <Alert color="red">{checkout.error.message}</Alert>}
+    {checkout.isError && !bookedIds.has(checkout.variables.id) &&
+      (!selectedHold || selectedHold === checkout.variables.id) && <Alert color="red">{checkout.error instanceof TripsRequestError
+        ? checkout.error.message : 'Payment could not be verified. Refresh trips before trying again.'}</Alert>}
     {bookings.isError && <Alert color="red">
       <Stack gap="xs">
         <Text>Could not load your bookings.</Text>
@@ -176,7 +182,8 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
           : <Button size="sm" variant="light" onClick={() => void bookings.refetch()}>Check again</Button>}
       </Stack>
     </Alert>}
-    {cancellation.isError && !cancellingId && <Alert color="red">{cancellation.error.message}</Alert>}
+    {cancellationFailed && <Alert color="red">{cancellation.error instanceof TripsRequestError
+      ? cancellation.error.message : 'Cancellation could not be verified. Refresh trips before trying again.'}</Alert>}
     {!!allBookings.length && <Stack component="section" gap="lg" aria-live="polite">
       <Title order={2}>Your bookings</Title>
       {bookingGroups.filter(group => group.rows.length > 0).map(group => <Stack key={group.title} gap="sm">
@@ -201,10 +208,9 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
           <Text size="sm">{cancelling.checkoutMode === 'PROVIDER'
             ? `A full refund of ${amount(cancelling)} will be requested. The payment provider must confirm it.`
             : 'This is a demo booking. No real money was charged.'}</Text>
-        </> : <Text>This booking can no longer be verified. Refresh your trips before cancelling.</Text>}
-        {cancellation.isError && <Alert color="red">{cancellation.error.message}</Alert>}
+        </> : <Text>Cancellation is unavailable. Close this dialog and refresh your trips.</Text>}
         <Group justify="flex-end">
-          <Button variant="default" disabled={cancellation.isPending} onClick={() => setCancellingId(undefined)}>Keep booking</Button>
+          <Button variant="default" disabled={cancellation.isPending} onClick={() => setCancellingId(undefined)}>{cancelling ? 'Keep booking' : 'Close'}</Button>
           <Button color="red" loading={cancellation.isPending} disabled={!cancelling?.cancellable}
             onClick={() => cancelling && cancellation.mutate(cancelling.id)}>Confirm cancellation</Button>
         </Group>

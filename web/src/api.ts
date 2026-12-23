@@ -14,6 +14,12 @@ export function isAuthError(status: number) {
   return status === 401 || status === 403
 }
 
+const checkoutTimeout = 15000
+
+function checkoutRequest(session: Schema['Session']) {
+  return { ...csrf(session), timeout: checkoutTimeout }
+}
+
 function csrf(session: Schema['Session']) {
   return { headers: { [session.csrfHeader]: session.csrfToken } }
 }
@@ -37,18 +43,18 @@ export const api = {
   acceptQuote: (quoteId: string, session: Schema['Session']) =>
     http.put<Schema['Hold']>(`/api/renter/holds/${encodeURIComponent(quoteId)}`, undefined, csrf(session)),
   renterSession: (signal: AbortSignal) => http.get<Schema['Session']>('/api/renter/session', { signal }),
-  holds: (signal: AbortSignal) => http.get<Schema['Hold'][]>('/api/renter/holds', { signal }),
-  bookings: (signal: AbortSignal) => http.get<Schema['Booking'][]>('/api/renter/bookings', { signal }),
+  holds: (signal: AbortSignal) => http.get<Schema['Hold'][]>('/api/renter/holds', { signal, timeout: checkoutTimeout }),
+  bookings: (signal: AbortSignal) => http.get<Schema['Booking'][]>('/api/renter/bookings', { signal, timeout: checkoutTimeout }),
   payBooking: (id: string, payment: Schema['DemoPayment'], session: Schema['Session']) =>
-    http.put<Schema['Booking']>(booking(id), payment, csrf(session)),
+    http.put<Schema['Booking']>(booking(id), payment, checkoutRequest(session)),
   paymentAttempt: (id: string, signal: AbortSignal) =>
-    http.get<Schema['PaymentAttempt']>(`${booking(id)}/payment-attempt`, { signal }),
+    http.get<Schema['PaymentAttempt']>(`${booking(id)}/payment-attempt`, { signal, timeout: checkoutTimeout }),
   startPaymentAttempt: (id: string, session: Schema['Session']) =>
-    http.put<Schema['PaymentAttempt']>(`${booking(id)}/payment-attempt`, undefined, csrf(session)),
+    http.put<Schema['PaymentAttempt']>(`${booking(id)}/payment-attempt`, undefined, checkoutRequest(session)),
   bookingLocation: (id: string, signal: AbortSignal) =>
-    http.get<Schema['PrivateLocation']>(`${booking(id)}/location`, { signal }),
+    http.get<Schema['PrivateLocation']>(`${booking(id)}/location`, { signal, timeout: checkoutTimeout }),
   cancelBooking: (id: string, session: Schema['Session']) =>
-    http.put<Schema['Booking']>(`${booking(id)}/cancellation`, undefined, csrf(session)),
+    http.put<Schema['Booking']>(`${booking(id)}/cancellation`, undefined, checkoutRequest(session)),
   openConversation: (listingId: string, session: Schema['Session']) =>
     http.put<Schema['Conversation']>(`/api/renter/conversations/${encodeURIComponent(listingId)}`, undefined, csrf(session)),
   inbox: (signal: AbortSignal) => http.get<Schema['Inbox']>('/api/conversations', { signal }),
