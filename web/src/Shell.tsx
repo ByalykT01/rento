@@ -17,7 +17,8 @@ export function Shell() {
     const pending = takeReservation()
     if (renterSession && typeof renterSession === 'object') {
       const checkout = takeCheckout(renterSession.username)
-      if (checkout && ['/', '/trips'].includes(window.location.pathname)) {
+      const returningToTrips = window.location.pathname === '/trips' && !new URLSearchParams(window.location.search).has('hold')
+      if (checkout && (returningToTrips || window.location.pathname === '/')) {
         void navigate({ to: '/trips', search: { hold: checkout }, replace: true })
         return
       }

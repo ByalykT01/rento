@@ -15,7 +15,13 @@ const bookingStatuses: Record<Booking['status'], StatusPresentation> = {
 
 export function bookingStatus(booking: Booking): StatusPresentation {
   if (booking.refund?.purpose === 'FAILED_BOOKING') {
-    return { label: 'Booking could not be fulfilled', color: 'red', detail: 'Payment was collected, but the stay could not be booked. A full refund is owed.' }
+    return {
+      label: 'Booking could not be fulfilled',
+      color: 'red',
+      detail: booking.refund.status === 'REFUNDED'
+        ? 'The stay could not be booked. The payment has been refunded in full.'
+        : 'Payment was collected, but the stay could not be booked. A full refund is owed.',
+    }
   }
   if (booking.status === 'CAPTURE_PENDING' && booking.checkoutMode === 'DEMO') {
     return { ...bookingStatuses.CAPTURE_PENDING, label: 'Processing demo payment…' }

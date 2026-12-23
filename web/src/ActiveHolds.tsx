@@ -40,8 +40,11 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
     refetchInterval: query => !isTripAuthError(query.state.error)
       && query.state.data?.some(row => row.status === 'CAPTURE_PENDING' || row.refund?.status === 'PENDING') ? 1000 : false,
   })
-  const visibleHolds = holds.isSuccess ? holds.data.filter(hold => !selectedHold || hold.quoteId === selectedHold) : []
   const allBookings = bookings.isSuccess ? bookings.data : []
+  // The two endpoints can return snapshots from either side of payment acceptance.
+  const bookedIds = new Set(allBookings.map(booking => booking.id))
+  const visibleHolds = holds.isSuccess ? holds.data.filter(hold =>
+    !bookedIds.has(hold.quoteId) && (!selectedHold || hold.quoteId === selectedHold)) : []
   const selectedBooking = allBookings.find(booking => booking.id === selectedHold)
   // A disappearing hold may have become a booking while the attempt observer was unmounted.
   useEffect(() => {
@@ -125,7 +128,7 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
       <Button variant="default" size="sm" loading={refreshing} onClick={() => void refreshTrips()}>Refresh trips</Button>
     </Group>
     {(holds.isPending || bookings.isPending) && <Loading />}
-    {holds.isSuccess && bookings.isSuccess && holds.data.length === 0 && bookings.data.length === 0 &&
+    {!selectedHold && holds.isSuccess && bookings.isSuccess && holds.data.length === 0 && bookings.data.length === 0 &&
       <EmptyState>No trips yet. <Link to="/">Find a rental</Link> to reserve your dates.</EmptyState>}
     {holds.isError && <Alert color="red">
       <Stack gap="xs">
@@ -140,7 +143,7 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
       <Link to="/trips" search={{}}>View all holds</Link>
     </Group>}
     {selectedHold && holds.isSuccess && bookings.isSuccess && visibleHolds.length === 0 && !selectedBooking &&
-      <Alert color="yellow">This reservation is no longer active. Check your bookings below or view all holds.</Alert>}
+      <ProviderCheckout key={selectedHold} id={selectedHold} session={session} active={false} />}
     {!!visibleHolds.length && <Stack component="section" gap="md">
       {!selectedHold && <Title order={2}>Your active holds</Title>}
       <Stack component="ul" gap="sm" p={0} m={0} style={{ listStyle: 'none' }}>
@@ -160,12 +163,12 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
                 <Button type="button" variant="default" disabled={checkout.isPending} onClick={() => checkout.mutate({ id: hold.quoteId, outcome: 'DECLINE' })}>Simulate decline</Button>
               </Group>
               {checkout.isPending && checkout.variables?.id === hold.quoteId && <Text role="status" size="sm">Checking demo payment…</Text>}
-            </Stack> : <ProviderCheckout hold={hold} session={session} />}
+            </Stack> : <ProviderCheckout id={hold.quoteId} session={session} active />}
           </Stack>
         </Card>)}
       </Stack>
     </Stack>}
-    {checkout.isError && <Alert color="red">{checkout.error.message}</Alert>}
+    {checkout.isError && !bookedIds.has(checkout.variables.id) && <Alert color="red">{checkout.error.message}</Alert>}
     {bookings.isError && <Alert color="red">
       <Stack gap="xs">
         <Text>Could not load your bookings.</Text>

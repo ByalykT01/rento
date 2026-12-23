@@ -6,19 +6,16 @@ import { activeHoldsKey } from './activeHoldsQuery'
 import { paymentStatuses } from './tripStatus'
 import { isTripAuthError, retryTripRequest, TripsRequestError } from './tripRequest'
 import { rememberCheckout } from './checkoutReturn'
-import type { components } from './api.generated'
 import type { RenterSession } from './session'
 
-type Hold = components['schemas']['Hold']
-
-export function ProviderCheckout({ hold, session }: { hold: Hold, session: RenterSession }) {
+export function ProviderCheckout({ id, session, active }: { id: string; session: RenterSession; active: boolean }) {
   const client = useQueryClient()
-  const key = ['payment-attempt', session.username, hold.quoteId]
+  const key = ['payment-attempt', session.username, id]
   const attempt = useQuery({
     queryKey: key,
     gcTime: 0,
     queryFn: async ({ signal }) => {
-      const response = await api.paymentAttempt(hold.quoteId, signal)
+      const response = await api.paymentAttempt(id, signal)
       if (response.status === 404) return null
       if (!isSuccess(response.status)) throw new TripsRequestError(response.status, 'Could not check your payment.')
       return response.data
@@ -33,7 +30,7 @@ export function ProviderCheckout({ hold, session }: { hold: Hold, session: Rente
   })
   const start = useMutation({
     mutationFn: async () => {
-      const response = await api.startPaymentAttempt(hold.quoteId, session)
+      const response = await api.startPaymentAttempt(id, session)
       if (isAuthError(response.status)) throw new Error('Sign in again to continue checkout.')
       if (response.status === 410) throw new Error('Your hold expired. Request a fresh quote.')
       if (response.status === 409) throw new Error('Checkout is no longer available for this hold.')
@@ -41,7 +38,13 @@ export function ProviderCheckout({ hold, session }: { hold: Hold, session: Rente
       return response.data
     },
     onSuccess: data => client.setQueryData(key, data),
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key }),
+        client.invalidateQueries({ queryKey: activeHoldsKey(session.username) }),
+        client.invalidateQueries({ queryKey: ['bookings', session.username] }),
+      ])
+    },
   })
   const paymentStatus = attempt.data?.status
   useEffect(() => {
@@ -61,19 +64,20 @@ export function ProviderCheckout({ hold, session }: { hold: Hold, session: Rente
           : <Button size="sm" variant="light" onClick={() => void attempt.refetch()}>Retry</Button>}
       </Stack>
     </Alert>}
-    {!attempt.isError && attempt.data === null &&
+    {!active && attempt.isSuccess && attempt.data === null &&
+      <Alert color="yellow">This reservation is no longer active. Check your bookings below or view all holds.</Alert>}
+    {active && !attempt.isError && attempt.data === null &&
       <Button type="button" loading={start.isPending} disabled={attempt.isFetching} onClick={() => start.mutate()}>Start checkout</Button>}
     {!attempt.isError && paymentStatus && <Stack gap={4} role="status">
       <Badge tt="none" color={paymentStatuses[paymentStatus].color} c="var(--ink)" size="lg" w="fit-content" variant="light">{paymentStatuses[paymentStatus].label}</Badge>
       {paymentStatuses[paymentStatus].detail && <Text size="sm">{paymentStatuses[paymentStatus].detail}</Text>}
-      {paymentStatus === 'AWAITING_AUTHORIZATION' && !attempt.data?.checkoutUrl &&
+      {paymentStatus === 'AWAITING_AUTHORIZATION' && (!active || !attempt.data?.checkoutUrl) &&
         <Text size="sm">The payment link is currently unavailable. Check again for an update.</Text>}
     </Stack>}
-    {!attempt.isError && paymentStatus === 'AWAITING_AUTHORIZATION' && attempt.data?.checkoutUrl &&
-      <Button component="a" href={attempt.data.checkoutUrl} onClick={() => rememberCheckout(session.username, hold.quoteId)}>Continue to payment</Button>}
+    {active && !attempt.isError && paymentStatus === 'AWAITING_AUTHORIZATION' && attempt.data?.checkoutUrl &&
+      <Button component="a" href={attempt.data.checkoutUrl} onClick={() => rememberCheckout(session.username, id)}>Continue to payment</Button>}
     {start.isError && !paymentStatus && <Alert color="red">{start.error.message}</Alert>}
     {!attempt.isError && paymentStatus && ['CREATING', 'AWAITING_AUTHORIZATION', 'CAPTURE_PENDING'].includes(paymentStatus) &&
       <Button variant="default" size="sm" disabled={attempt.isFetching} onClick={() => void attempt.refetch()}>Check payment status</Button>}
   </>
 }
-

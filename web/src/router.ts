@@ -36,7 +36,8 @@ const tripsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/trips',
   validateSearch: (search: Record<string, unknown>): { hold?: string } => ({
-    hold: typeof search.hold === 'string' ? search.hold : undefined,
+    hold: typeof search.hold === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(search.hold)
+      ? search.hold.toLowerCase() : undefined,
   }),
   component: lazyRouteComponent(() => import('./Trips'), 'Trips'),
 })
