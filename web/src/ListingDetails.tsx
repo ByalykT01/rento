@@ -23,7 +23,7 @@ export function ListingPage() {
   const rental = listing.data
 
   return (
-    <Container className="page-content" px={0} size="76rem">
+    <Container className="page-content" px={0} size={rental?.photos.length ? '76rem' : '60rem'}>
       <Stack gap="lg">
         {listing.isPending && <Text role="status">Loading rental…</Text>}
         {listing.isError && <Alert color="red" title="Rental details could not be loaded"><Button variant="light" color="red" onClick={() => void listing.refetch()}>Try again</Button></Alert>}
@@ -32,7 +32,7 @@ export function ListingPage() {
             <Title order={1}>{rental.title}</Title>
             {rental.maxGuests !== null && <Text c="var(--muted)">Guest capacity: {rental.maxGuests}</Text>}
             <Grid gap={{ base: 'lg', md: 'xl' }} align="flex-start">
-              <Grid.Col span={{ base: 12, md: 7 }}>
+              <Grid.Col span={{ base: 12, md: rental.photos.length ? 7 : 6 }}>
                 <Stack gap="lg">
                   {rental.photos.length > 0 && <ListingGallery key={id} listing={rental} />}
                   <Stack gap="xs">
@@ -45,7 +45,7 @@ export function ListingPage() {
                   {rental.ownerContactAvailable && <Group><ContactOwner listingId={id} /></Group>}
                 </Stack>
               </Grid.Col>
-              <Grid.Col span={{ base: 12, md: 5 }}>
+              <Grid.Col span={{ base: 12, md: rental.photos.length ? 5 : 6 }}>
                 <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={id} checkIn={checkIn} checkOut={checkOut} />
               </Grid.Col>
             </Grid>

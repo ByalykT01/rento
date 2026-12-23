@@ -1,3 +1,4 @@
+import { activeHoldsKey, useActiveHolds } from './activeHoldsQuery'
 import { EmptyState, Loading } from './PageState'
 import { api, isSuccess } from './api'
 import { Alert, Button, Card, Group, Stack, Text, Title } from '@mantine/core'
@@ -27,18 +28,7 @@ type Hold = components['schemas']['Hold']
 export function ActiveHolds({ session }: { session: RenterSession }) {
   const { username } = session
   const client = useQueryClient()
-  const holds = useQuery({
-    queryKey: ['active-holds', username],
-    queryFn: async ({ signal }): Promise<Hold[]> => {
-      const response = await api.holds(signal)
-      if (!isSuccess(response.status)) throw new Error('Could not load your holds.')
-      return response.data
-    },
-    refetchInterval: query => {
-      const first = query.state.data?.[0]
-      return first ? Math.max(1000, Date.parse(first.expiresAt) - Date.now()) : false
-    },
-  })
+  const holds = useActiveHolds(session)
   const bookings = useQuery({
     queryKey: ['bookings', username],
     queryFn: async ({ signal }): Promise<Booking[]> => {
@@ -59,7 +49,7 @@ export function ActiveHolds({ session }: { session: RenterSession }) {
     },
     onSettled: async () => {
       await Promise.all([
-        client.invalidateQueries({ queryKey: ['active-holds', username] }),
+        client.invalidateQueries({ queryKey: activeHoldsKey(username) }),
         client.invalidateQueries({ queryKey: ['bookings', username] }),
       ])
     },
@@ -167,7 +157,7 @@ function ProviderCheckout({ hold, session }: { hold: Hold, session: RenterSessio
   useEffect(() => {
     if (paymentStatus === 'CAPTURE_PENDING' || paymentStatus === 'CAPTURED'
         || paymentStatus === 'FAILED' || paymentStatus === 'EXPIRED') {
-      void client.invalidateQueries({ queryKey: ['active-holds', session.username] })
+      void client.invalidateQueries({ queryKey: activeHoldsKey(session.username) })
       void client.invalidateQueries({ queryKey: ['bookings', session.username] })
     }
   }, [client, paymentStatus, session.username])

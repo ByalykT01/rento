@@ -1,12 +1,24 @@
 import { Anchor, AppShell, Container, Group, Text } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { Link, Outlet } from '@tanstack/react-router'
-import { useState } from 'react'
+import { Link, Outlet, useNavigate } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import { Loading, PageError } from './PageState'
 import { useSession } from './session'
+import { takeReservation } from './reservationReturn'
 
 export function Shell() {
   const session = useSession()
+  const navigate = useNavigate()
+  const renterSession = session.data?.renter
+  const ownerSession = session.data?.owner
+  useEffect(() => {
+    if ((!renterSession || typeof renterSession !== 'object') && (!ownerSession || typeof ownerSession !== 'object')) return
+    const pending = takeReservation()
+    if (pending && renterSession && typeof renterSession === 'object' && window.location.pathname === '/') {
+      void navigate({ to: '/listings/$id', params: { id: pending.listingId },
+        search: { checkIn: pending.checkIn, checkOut: pending.checkOut }, replace: true })
+    }
+  }, [renterSession, ownerSession, navigate])
   if (session.isPending) return <Loading />
   if (session.isError) return <PageError />
 
