@@ -453,8 +453,18 @@ public class BrowserSmokeIT {
         booking.button("Show address").click();
         booking.row().shouldHave(text(address));
 
+        booking.button("Hide address").click();
+        browser.$("body").shouldNotHave(text(address));
+        booking.button("Show address").click();
+        booking.row().shouldHave(text(address));
+
         booking.button("Cancel booking").click();
-        browser.switchTo().alert().accept();
+        var dialog = browser.$("[role='dialog']");
+        dialog.shouldHave(text("Cancel booking?"), text("500.00"), text("No real money was charged"));
+        dialog.$$("button").findBy(exactText("Keep booking")).click();
+        booking.row().shouldHave(text("Confirmed"));
+        booking.button("Cancel booking").click();
+        dialog.$$("button").findBy(exactText("Confirm cancellation")).click();
         booking.row().shouldHave(text("Cancelled"));
         browser.$("body").shouldNotHave(text(address));
         booking.button("Show address").shouldNot(exist);

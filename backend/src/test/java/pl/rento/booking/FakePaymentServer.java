@@ -32,6 +32,14 @@ final class FakePaymentServer implements AutoCloseable {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(executor);
         server.createContext("/", this::handle);
+        server.createContext("/checkout", exchange -> {
+            try (exchange) {
+                byte[] body = "Test provider checkout".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
         server.start();
     }
 
@@ -49,8 +57,12 @@ final class FakePaymentServer implements AutoCloseable {
         try (exchange) {
             var command = json.readValue(exchange.getRequestBody(), RemotePaymentProvider.Command.class);
             Object result = switch (command.method()) {
-                case "create" -> ledger.create(new PaymentProvider.CreateRequest(command.key(), command.bookingId(),
-                        command.currency(), command.totalGrosz(), "127.0.0.1"));
+                case "create" -> {
+                    var snapshot = ledger.create(new PaymentProvider.CreateRequest(command.key(), command.bookingId(),
+                            command.currency(), command.totalGrosz(), "127.0.0.1"));
+                    yield new PaymentProvider.Snapshot(snapshot.account(), snapshot.intentId(), snapshot.bookingId(),
+                            snapshot.currency(), snapshot.totalGrosz(), snapshot.capturedGrosz(), snapshot.state(), url() + "/checkout");
+                }
                 case "retrieve" -> {
                     if (pauseReads && !resumed.await(60, TimeUnit.SECONDS)) throw new IllegalStateException("Read paused");
                     yield ledger.retrieve(command.intentId());

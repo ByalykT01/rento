@@ -68,6 +68,15 @@ public class ProviderRestartSmokeIT {
                     signIn(browser);
                     browser.$$("button").findBy(exactText("Start checkout")).click();
                     await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
+                    browser.$$("a").findBy(exactText("Continue to payment")).shouldBe(com.codeborne.selenide.Condition.visible);
+                    browser.refresh();
+                    browser.$$("a").findBy(exactText("Continue to payment")).click();
+                    browser.$("body").shouldHave(text("Test provider checkout"));
+                    // Previously created provider orders may still return to the home page.
+                    browser.open("/");
+                    browser.$("h1").shouldHave(exactText("Trips"));
+                    assertThat(browser.getWebDriver().getCurrentUrl()).contains("hold=" + booking);
+                    browser.$$("a").findBy(exactText("Continue to payment")).shouldBe(com.codeborne.selenide.Condition.visible);
                     provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.AUTHORIZED);
                     assertThat(provider.awaitCapture()).isTrue();
                     browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
@@ -95,6 +104,9 @@ public class ProviderRestartSmokeIT {
                     signIn(browser);
                     var card = browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"));
                     card.shouldHave(text("Payment pending"));
+                    browser.open("/trips?hold=" + booking + "&status=SUCCESS");
+                    card.shouldHave(text("Payment pending"));
+                    card.$$("button").findBy(exactText("Show address")).shouldNot(com.codeborne.selenide.Condition.exist);
                     var other = signIn(app.url(), OTHER, "renter");
                     other.request().put("/api/renter/holds/{id}", competing).then().statusCode(409);
                     other.request().get(ATTEMPT, booking).then().statusCode(404);
@@ -108,6 +120,7 @@ public class ProviderRestartSmokeIT {
                     card.shouldHave(text("Confirmed"));
                     card.$$("button").findBy(exactText("Show address")).click();
                     card.shouldHave(text("Fictional 9, Warsaw"));
+                    other.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
                     assertContract(renter.request().get(ATTEMPT, booking), "CAPTURED");
                     assertThat(owner.request().get("/api/owner/listings/{id}/bookings", listing)
                             .then().statusCode(200).extract().jsonPath().getList("$")).hasSize(1);
@@ -128,8 +141,10 @@ public class ProviderRestartSmokeIT {
                     card.shouldHave(text("Refund"), text("Pending"));
                     browser.getWebDriver().close();
                     browser.getWebDriver().switchTo().window(firstTab);
-                    browser.refresh();
+                    browser.$$("button").findBy(exactText("Refresh trips")).click();
                     card.shouldHave(text("Refund"), text("Pending"));
+                    card.shouldNotHave(text("Fictional 9, Warsaw"));
+                    card.$$("button").findBy(exactText("Show address")).shouldNot(com.codeborne.selenide.Condition.exist);
                     other.request().put("/api/renter/holds/{id}", competing).then().statusCode(200);
                     renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
                     app.kill();
@@ -152,7 +167,7 @@ public class ProviderRestartSmokeIT {
                     assertThat(RefundReviewFixture.resume(jdbc, booking, "retrieve")).isOne();
                     await().atMost(WAIT).until(() -> "REFUNDED".equals(jdbc.sql(
                             "SELECT status FROM payment_refunds WHERE booking_id = ?").param(booking).query(String.class).single()));
-                    browser.refresh();
+                    browser.$$("button").findBy(exactText("Refresh trips")).click();
                     card.shouldHave(text("Cancelled"), text("Refunded"));
                     var renter = signIn(app.url(), RENTER, "renter");
                     var replayResponse = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
