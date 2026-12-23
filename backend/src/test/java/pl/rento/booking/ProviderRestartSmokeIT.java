@@ -199,12 +199,19 @@ public class ProviderRestartSmokeIT {
                 renter.request().put("/api/renter/holds/{id}", booking).then().statusCode(200);
                 var browser = browser(app.url());
                 try {
+                    provider.pauseReads();
                     signIn(browser);
                     browser.$$("button").findBy(exactText("Start checkout")).click();
                     await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
+                    browser.$$("a").findBy(exactText("Continue to payment")).shouldBe(com.codeborne.selenide.Condition.visible);
+                    jdbc.sql("UPDATE reservation_holds SET expires_at = clock_timestamp() - interval '1 minute' WHERE quote_id = ?")
+                            .param(booking).update();
+                    browser.open("/trips?hold=" + booking);
+                    browser.$("main").shouldHave(text("Awaiting authorization"));
+                    browser.$$("a").findBy(exactText("Continue to payment")).shouldNot(com.codeborne.selenide.Condition.exist);
                     provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.CAPTURED);
+                    provider.resumeReads();
                     assertThat(provider.awaitRefund()).isTrue();
-                    browser.refresh();
                     browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
                             .shouldHave(text("Booking could not be fulfilled"), text("Refund"), text("Pending"));
                     renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
@@ -222,7 +229,8 @@ public class ProviderRestartSmokeIT {
                 try {
                     signIn(browser);
                     browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
-                            .shouldHave(text("Booking could not be fulfilled"), text("Refunded"));
+                            .shouldHave(text("Booking could not be fulfilled"), text("Refunded"))
+                            .shouldNotHave(text("A full refund is owed"));
                     assertThat(provider.refundCount()).isOne();
                 } finally {
                     browser.close();
