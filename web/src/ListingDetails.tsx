@@ -1,8 +1,8 @@
 import { api, isSuccess } from './api'
-import { Alert, Button, Container, SimpleGrid, Stack, Title, Text } from '@mantine/core'
+import { Alert, Button, Container, Grid, Group, Stack, Title, Text } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useParams, useSearch, useNavigate } from '@tanstack/react-router'
-import { ListingPhotoImage } from './ListingPhotoImage'
+import { Link, useParams, useSearch, useNavigate } from '@tanstack/react-router'
+import { ListingGallery } from './ListingGallery'
 import { StayEstimate } from './StayEstimate'
 import { useRenterSession, type RenterSession } from './session'
 
@@ -23,25 +23,38 @@ export function ListingPage() {
   const rental = listing.data
 
   return (
-    <Container className="page-content" px={0} size="52rem">
+    <Container className="page-content" px={0} size="76rem">
       <Stack gap="lg">
         {listing.isPending && <Text role="status">Loading rental…</Text>}
-        {listing.isError && <Alert color="red">Rental details could not be loaded.</Alert>}
+        {listing.isError && <Alert color="red" title="Rental details could not be loaded"><Button variant="light" color="red" onClick={() => void listing.refetch()}>Try again</Button></Alert>}
         {listing.isSuccess && (rental ? (
           <Stack component="article" gap="lg">
             <Title order={1}>{rental.title}</Title>
-            {rental.photos.length > 0 && <SimpleGrid component="ul" aria-label="Listing photos" cols={{ base: 1, sm: 2 }} p={0} m={0} style={{ listStyle: 'none' }}>
-              {rental.photos.map((photo, index) => <li key={photo.id}>
-                <ListingPhotoImage photo={photo} src={api.listingPhotoUrl(id, photo.id)}
-                  alt={`${rental.title}, photo ${index + 1}`} />
-              </li>)}
-            </SimpleGrid>}
-            {rental.maxGuests !== null && <Text>Guest capacity: {rental.maxGuests}</Text>}
-            {rental.description && <Text>{rental.description}</Text>}
-            {rental.ownerContactAvailable && <ContactOwner listingId={id} />}
-            <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={id} checkIn={checkIn} checkOut={checkOut} />
+            {rental.maxGuests !== null && <Text c="var(--muted)">Guest capacity: {rental.maxGuests}</Text>}
+            <Grid gap={{ base: 'lg', md: 'xl' }} align="flex-start">
+              <Grid.Col span={{ base: 12, md: 7 }}>
+                <Stack gap="lg">
+                  {rental.photos.length > 0 && <ListingGallery key={id} listing={rental} />}
+                  <Stack gap="xs">
+                    <Title order={2}>About this rental</Title>
+                    {rental.description
+                      ? <Text style={{ whiteSpace: 'pre-wrap' }}>{rental.description}</Text>
+                      : <Text c="var(--muted)">The owner has not added a description yet.</Text>}
+                    {rental.photos.length === 0 && <Text size="sm" c="var(--muted)">No listing photos have been added.</Text>}
+                  </Stack>
+                  {rental.ownerContactAvailable && <Group><ContactOwner listingId={id} /></Group>}
+                </Stack>
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, md: 5 }}>
+                <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={id} checkIn={checkIn} checkOut={checkOut} />
+              </Grid.Col>
+            </Grid>
           </Stack>
-        ) : <Title order={1}>Rental unavailable</Title>)}
+        ) : <Stack align="flex-start" gap="md">
+          <Title order={1}>Rental unavailable</Title>
+          <Text>This rental is no longer available to browse.</Text>
+          <Button component={Link} to="/">Browse rentals</Button>
+        </Stack>)}
       </Stack>
     </Container>
   )
