@@ -8,8 +8,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-import com.codeborne.selenide.SelenideConfig;
 import com.codeborne.selenide.SelenideDriver;
+import pl.rento.smoke.framework.BrowserConfiguration;
+import pl.rento.smoke.steps.AuthenticationSteps;
+import pl.rento.smoke.pages.NavigationHeader;
+import pl.rento.smoke.pages.ProviderCheckoutPage;
+import pl.rento.smoke.pages.TripsPage;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
@@ -64,22 +68,23 @@ public class ProviderRestartSmokeIT {
                 var renter = signIn(app.url(), RENTER, "renter");
                 renter.request().put("/api/renter/holds/{id}", booking).then().statusCode(200);
                 var browser = browser(app.url());
+                var trips = new TripsPage(browser);
                 try {
                     signIn(browser);
-                    browser.$$("button").findBy(exactText("Start checkout")).click();
+                    trips.startCheckout();
                     await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
-                    browser.$$("a").findBy(exactText("Continue to payment")).shouldBe(com.codeborne.selenide.Condition.visible);
+                    trips.continueToPaymentLink().shouldBe(com.codeborne.selenide.Condition.visible);
                     browser.refresh();
-                    browser.$$("a").findBy(exactText("Continue to payment")).click();
-                    browser.$("body").shouldHave(text("Test provider checkout"));
+                    trips.continueToPayment();
+                    new ProviderCheckoutPage(browser).content().shouldHave(text("Test provider checkout"));
                     // Previously created provider orders may still return to the home page.
                     browser.open("/");
-                    browser.$("h1").shouldHave(exactText("Trips"));
+                    trips.heading().shouldHave(exactText("Trips"));
                     assertThat(browser.getWebDriver().getCurrentUrl()).contains("hold=" + booking);
-                    browser.$$("a").findBy(exactText("Continue to payment")).shouldBe(com.codeborne.selenide.Condition.visible);
+                    trips.continueToPaymentLink().shouldBe(com.codeborne.selenide.Condition.visible);
                     provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.AUTHORIZED);
                     assertThat(provider.awaitCapture()).isTrue();
-                    browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
+                    trips.booking("Warsaw test studio").root()
                             .shouldHave(text("Payment pending"));
                     assertContract(renter.request().get(ATTEMPT, booking), "CAPTURE_PENDING");
                     assertThat(provider.ledger.captureCount()).isEqualTo(1);
@@ -100,13 +105,14 @@ public class ProviderRestartSmokeIT {
 
             try (var app = environment.start(provider.url(), "after")) {
                 var browser = browser(app.url());
+                var trips = new TripsPage(browser);
                 try {
                     signIn(browser);
-                    var card = browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"));
-                    card.shouldHave(text("Payment pending"));
+                    var card = trips.booking("Warsaw test studio");
+                    card.root().shouldHave(text("Payment pending"));
                     browser.open("/trips?hold=" + booking + "&status=SUCCESS");
-                    card.shouldHave(text("Payment pending"));
-                    card.$$("button").findBy(exactText("Show address")).shouldNot(com.codeborne.selenide.Condition.exist);
+                    card.root().shouldHave(text("Payment pending"));
+                    card.showAddressButton().shouldNot(com.codeborne.selenide.Condition.exist);
                     var other = signIn(app.url(), OTHER, "renter");
                     other.request().put("/api/renter/holds/{id}", competing).then().statusCode(409);
                     other.request().get(ATTEMPT, booking).then().statusCode(404);
@@ -117,9 +123,9 @@ public class ProviderRestartSmokeIT {
                     renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
 
                     provider.resumeReads();
-                    card.shouldHave(text("Confirmed"));
-                    card.$$("button").findBy(exactText("Show address")).click();
-                    card.shouldHave(text("Fictional 9, Warsaw"));
+                    card.root().shouldHave(text("Confirmed"));
+                    card.showAddress();
+                    card.root().shouldHave(text("Fictional 9, Warsaw"));
                     other.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
                     assertContract(renter.request().get(ATTEMPT, booking), "CAPTURED");
                     assertThat(owner.request().get("/api/owner/listings/{id}/bookings", listing)
@@ -130,7 +136,7 @@ public class ProviderRestartSmokeIT {
                     String firstTab = browser.getWebDriver().getWindowHandle();
                     browser.getWebDriver().switchTo().newWindow(WindowType.TAB);
                     browser.open("/trips");
-                    card.shouldHave(text("Confirmed"));
+                    card.root().shouldHave(text("Confirmed"));
                     var cancellation = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
                     assertBookingContract(cancellation);
                     var cancelled = cancellation.jsonPath();
@@ -138,13 +144,13 @@ public class ProviderRestartSmokeIT {
                     assertThat(cancelled.getLong("refund.totalGrosz")).isEqualTo(50_000);
                     assertThat(provider.awaitRefund()).isTrue();
                     browser.refresh();
-                    card.shouldHave(text("Refund"), text("Pending"));
+                    card.root().shouldHave(text("Refund"), text("Pending"));
                     browser.getWebDriver().close();
                     browser.getWebDriver().switchTo().window(firstTab);
-                    browser.$$("button").findBy(exactText("Refresh trips")).click();
-                    card.shouldHave(text("Refund"), text("Pending"));
-                    card.shouldNotHave(text("Fictional 9, Warsaw"));
-                    card.$$("button").findBy(exactText("Show address")).shouldNot(com.codeborne.selenide.Condition.exist);
+                    trips.refreshTrips();
+                    card.root().shouldHave(text("Refund"), text("Pending"));
+                    card.root().shouldNotHave(text("Fictional 9, Warsaw"));
+                    card.showAddressButton().shouldNot(com.codeborne.selenide.Condition.exist);
                     other.request().put("/api/renter/holds/{id}", competing).then().statusCode(200);
                     renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
                     app.kill();
@@ -160,15 +166,16 @@ public class ProviderRestartSmokeIT {
                     .param(booking).update();
             try (var app = environment.start(provider.url(), "refund-after")) {
                 var browser = browser(app.url());
+                var trips = new TripsPage(browser);
                 try {
                     signIn(browser);
-                    var card = browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"));
-                    card.shouldHave(text("Cancelled"), text("Under review"));
+                    var card = trips.booking("Warsaw test studio");
+                    card.root().shouldHave(text("Cancelled"), text("Under review"));
                     assertThat(RefundReviewFixture.resume(jdbc, booking, "retrieve")).isOne();
                     await().atMost(WAIT).until(() -> "REFUNDED".equals(jdbc.sql(
                             "SELECT status FROM payment_refunds WHERE booking_id = ?").param(booking).query(String.class).single()));
-                    browser.$$("button").findBy(exactText("Refresh trips")).click();
-                    card.shouldHave(text("Cancelled"), text("Refunded"));
+                    trips.refreshTrips();
+                    card.root().shouldHave(text("Cancelled"), text("Refunded"));
                     var renter = signIn(app.url(), RENTER, "renter");
                     var replayResponse = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
                     assertBookingContract(replayResponse);
@@ -198,21 +205,22 @@ public class ProviderRestartSmokeIT {
                 var renter = signIn(app.url(), RENTER, "renter");
                 renter.request().put("/api/renter/holds/{id}", booking).then().statusCode(200);
                 var browser = browser(app.url());
+                var trips = new TripsPage(browser);
                 try {
                     provider.pauseReads();
                     signIn(browser);
-                    browser.$$("button").findBy(exactText("Start checkout")).click();
+                    trips.startCheckout();
                     await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
-                    browser.$$("a").findBy(exactText("Continue to payment")).shouldBe(com.codeborne.selenide.Condition.visible);
+                    trips.continueToPaymentLink().shouldBe(com.codeborne.selenide.Condition.visible);
                     jdbc.sql("UPDATE reservation_holds SET expires_at = clock_timestamp() - interval '1 minute' WHERE quote_id = ?")
                             .param(booking).update();
                     browser.open("/trips?hold=" + booking);
-                    browser.$("main").shouldHave(text("Awaiting authorization"));
-                    browser.$$("a").findBy(exactText("Continue to payment")).shouldNot(com.codeborne.selenide.Condition.exist);
+                    trips.content().shouldHave(text("Awaiting authorization"));
+                    trips.continueToPaymentLink().shouldNot(com.codeborne.selenide.Condition.exist);
                     provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.CAPTURED);
                     provider.resumeReads();
                     assertThat(provider.awaitRefund()).isTrue();
-                    browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
+                    trips.booking("Warsaw test studio").root()
                             .shouldHave(text("Booking could not be fulfilled"), text("Refund"), text("Pending"));
                     renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
                     assertThat(provider.ledger.captureCount()).isZero();
@@ -226,9 +234,10 @@ public class ProviderRestartSmokeIT {
                     .param(booking).update();
             try (var app = environment.start(provider.url(), "exception-after")) {
                 var browser = browser(app.url());
+                var trips = new TripsPage(browser);
                 try {
                     signIn(browser);
-                    browser.$$("section[aria-live] li").findBy(text("Warsaw test studio"))
+                    trips.booking("Warsaw test studio").root()
                             .shouldHave(text("Booking could not be fulfilled"), text("Refunded"))
                             .shouldNotHave(text("A full refund is owed"));
                     assertThat(provider.refundCount()).isOne();
@@ -298,17 +307,12 @@ public class ProviderRestartSmokeIT {
     }
 
     private static void signIn(SelenideDriver browser) {
-        browser.open("/login");
-        browser.$("#username").setValue(RENTER);
-        browser.$("#password").setValue(PASSWORD);
-        browser.$("button[type=submit]").click();
-        browser.$("header").shouldHave(text("Signed in as " + RENTER));
-        browser.$("header a[href='/trips']").click();
+        new AuthenticationSteps(browser).signIn(RENTER, PASSWORD);
+        new NavigationHeader(browser).openTrips();
     }
 
     private static SelenideDriver browser(String url) {
-        return new SelenideDriver(new SelenideConfig().baseUrl(url).browser("chrome").headless(true)
-                .browserSize("1440x1000").timeout(WAIT.toMillis()).reportsFolder("target/selenide"));
+        return new SelenideDriver(BrowserConfiguration.chrome(url, "1440x1000", WAIT.toMillis()));
     }
 
     private static void assertBookingContract(Response response) {

@@ -1,11 +1,8 @@
 package pl.rento.smoke;
 
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -13,10 +10,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.codeborne.selenide.SelenideConfig;
 import com.codeborne.selenide.SelenideDriver;
-import com.codeborne.selenide.SelenideElement;
-import org.openqa.selenium.By;
 import org.openqa.selenium.Keys;
 import org.openqa.selenium.bidi.BiDiException;
 import org.openqa.selenium.bidi.module.Network;
@@ -30,8 +24,14 @@ import org.openqa.selenium.chrome.ChromeOptions;
 import org.openqa.selenium.interactions.Actions;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
+import pl.rento.smoke.framework.BrowserConfiguration;
+import pl.rento.smoke.pages.DiscoveryPage;
+import pl.rento.smoke.pages.ListingPage;
+import pl.rento.smoke.steps.AuthenticationSteps;
+import pl.rento.smoke.steps.ReservationSteps;
+import pl.rento.smoke.pages.NavigationHeader;
+import pl.rento.smoke.pages.TripsPage;
 
-import static com.codeborne.selenide.Condition.attribute;
 import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
@@ -40,21 +40,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static pl.rento.smoke.SmokeDeployment.BASE_URL;
 
 public class BrowserDiscoverySmokeIT {
-    private static final String RESULTS = "[aria-label='Find a rental'] [aria-live='polite']";
     private SelenideDriver browser;
+    private DiscoveryPage discovery;
+    private BrowserFixtures fixtures;
 
     @AfterMethod(alwaysRun = true)
     public void closeBrowser() {
-        browser.close();
+        try {
+            if (browser != null) browser.close();
+        } finally {
+            if (fixtures != null) {
+                fixtures.close();
+                fixtures = null;
+            }
+        }
     }
 
     @Test(groups = "smoke")
     public void obsoleteMapSearchCannotReplaceTheLatestPinsOrCards() throws Exception {
         startBrowser(true);
         browser.open("/");
-        var zoom = browser.$("button[aria-label='Zoom in']").shouldBe(visible);
-        var discovery = new DiscoveryPage(browser);
-        resultLink("Riverside apartment").shouldBe(visible);
+        var zoom = discovery.zoomInButton().shouldBe(visible);
+        discovery.resultLink("Riverside apartment").shouldBe(visible);
 
         try (var network = new Network(browser.getWebDriver())) {
             var firstRequest = new LinkedBlockingQueue<String>();
@@ -76,13 +83,13 @@ public class BrowserDiscoverySmokeIT {
             assertThat(earlier).isNotNull();
             zoom.click();
             discovery.pin("Latest viewport listing").shouldBe(visible);
-            resultLink("Latest viewport listing").shouldBe(visible);
+            discovery.resultLink("Latest viewport listing").shouldBe(visible);
 
             respondToViewport(network, earlier, "Obsolete viewport listing");
             discovery.pin("Latest viewport listing").shouldBe(visible);
-            resultLink("Latest viewport listing").shouldBe(visible);
+            discovery.resultLink("Latest viewport listing").shouldBe(visible);
             discovery.pin("Obsolete viewport listing").shouldNot(exist);
-            resultLink("Obsolete viewport listing").shouldNot(exist);
+            discovery.resultLink("Obsolete viewport listing").shouldNot(exist);
         }
     }
 
@@ -97,14 +104,14 @@ public class BrowserDiscoverySmokeIT {
                 }
             });
             browser.open("/");
-            var overview = browser.$$("button").findBy(exactText("City overview"));
+            var overview = discovery.overviewButton();
             overview.click();
             assertThat(tileStatus.get(10, TimeUnit.SECONDS)).isEqualTo(200);
-            browser.$(RESULTS).shouldHave(text("Select a cluster or search dates"));
-            new DiscoveryPage(browser).pin("Riverside apartment").shouldNot(exist);
-            submitSearchDates();
+            discovery.results().shouldHave(text("Select a cluster or search dates"));
+            discovery.pin("Riverside apartment").shouldNot(exist);
+            searchOneNightStay();
             overview.shouldNot(exist);
-            var results = browser.$(RESULTS).shouldHave(text("Rentals in this area"));
+            var results = discovery.results().shouldHave(text("Rentals in this area"));
             results.shouldHave(text("for 1 night"));
         }
     }
@@ -113,27 +120,20 @@ public class BrowserDiscoverySmokeIT {
     public void returningFromAListingRestoresTheDatedViewport() {
         startBrowser(true);
         browser.open("/");
-        browser.$("button[aria-label='Zoom in']").shouldBe(visible).click();
-        submitSearchDates();
-        var link = resultLink("Riverside apartment").shouldBe(visible);
+        discovery.zoomInButton().shouldBe(visible).click();
+        searchOneNightStay();
+        var link = discovery.resultLink("Riverside apartment").shouldBe(visible);
         String url = browser.getWebDriver().getCurrentUrl();
         assertThat(url).contains("area=", "checkIn=", "checkOut=");
         link.click();
-        browser.$("h1").shouldHave(exactText("Riverside apartment"));
+        new ListingPage(browser).heading().shouldHave(exactText("Riverside apartment"));
         browser.back();
-        resultLink("Riverside apartment").shouldBe(visible);
-        browser.$(RESULTS).shouldHave(text("for 1 night"));
+        discovery.resultLink("Riverside apartment").shouldBe(visible);
+        discovery.results().shouldHave(text("for 1 night"));
         assertThat(browser.getWebDriver().getCurrentUrl()).isEqualTo(url);
         browser.refresh();
-        browser.$(RESULTS).shouldHave(text("for 1 night"));
+        discovery.results().shouldHave(text("for 1 night"));
         assertThat(browser.getWebDriver().getCurrentUrl()).isEqualTo(url);
-    }
-
-    private void submitSearchDates() {
-        LocalDate today = LocalDate.now(ZoneId.of("Europe/Warsaw"));
-        chooseDate("Check-in", "checkIn", today, today.plusDays(2));
-        chooseDate("Checkout", "checkOut", today, today.plusDays(3));
-        browser.$$("button").findBy(exactText("Search dates")).click();
     }
 
     @Test(groups = "smoke")
@@ -157,15 +157,15 @@ public class BrowserDiscoverySmokeIT {
             });
             interceptSearch(network);
             browser.open("/");
-            resultLink("First page listing").shouldBe(visible);
-            browser.$$("button").findBy(exactText("Load more")).click();
+            discovery.resultLink("First page listing").shouldBe(visible);
+            discovery.loadMore();
             String obsolete = heldPage.poll(5, TimeUnit.SECONDS);
             assertThat(obsolete).isNotNull();
-            submitSearchDates();
-            resultLink("Dated viewport listing").shouldBe(visible);
+            searchOneNightStay();
+            discovery.resultLink("Dated viewport listing").shouldBe(visible);
             respondToViewport(network, obsolete, "Obsolete card page");
-            resultLink("Obsolete card page").shouldNot(exist);
-            new DiscoveryPage(browser).pin("Dated viewport listing").shouldBe(visible);
+            discovery.resultLink("Obsolete card page").shouldNot(exist);
+            discovery.pin("Dated viewport listing").shouldBe(visible);
         }
     }
 
@@ -188,14 +188,14 @@ public class BrowserDiscoverySmokeIT {
             interceptSearch(network);
 
             browser.open("/");
-            browser.$(RESULTS).shouldHave(text("Rentals could not be loaded."));
+            discovery.results().shouldHave(text("Rentals could not be loaded."));
             phase.set(1);
             browser.refresh();
-            browser.$(RESULTS).shouldHave(text("No rentals in this area."))
+            discovery.results().shouldHave(text("No rentals in this area."))
                     .shouldNotHave(text("Rentals could not be loaded."));
             phase.set(2);
             browser.refresh();
-            resultLink("Available again").shouldBe(visible);
+            discovery.resultLink("Available again").shouldBe(visible);
         }
     }
 
@@ -203,19 +203,19 @@ public class BrowserDiscoverySmokeIT {
     public void narrowViewportSupportsKeyboardBookingWithoutTheMap() throws Exception {
         startBrowser(false);
         var deployment = new SmokeDeployment();
-        var owner = deployment.signIn(deployment.owner);
+        fixtures = new BrowserFixtures(deployment);
         String title = "Keyboard booking " + UUID.randomUUID();
-        String listing = deployment.createPrivateDraft(owner, title, "Fictional 11, Warsaw")
-                .then().statusCode(201).extract().path("id");
-        deployment.setPublication(owner, listing, true).then().statusCode(200);
-        var renter = new RenterPages(browser);
-        renter.signIn(deployment.renter);
+        String listing = fixtures.publishedListing(title, "Fictional 11, Warsaw");
+        new AuthenticationSteps(browser).signIn(deployment.renter.username(), deployment.renter.password());
+        var listingPage = new ListingPage(browser);
+        var reservation = listingPage.reservation();
+        var trips = new TripsPage(browser);
         browser.open("/");
-        resultLink(title).shouldBe(visible);
-        new DiscoveryPage(browser).canvas().shouldNot(exist);
-        browser.$$("button").findBy(exactText("Show map")).click();
-        browser.$(RESULTS).shouldHave(text("The map is unavailable."));
-        var link = resultLink(title).shouldBe(visible).toWebElement();
+        discovery.resultLink(title).shouldBe(visible);
+        discovery.canvas().shouldNot(exist);
+        discovery.showMap();
+        discovery.results().shouldHave(text("The map is unavailable."));
+        var link = discovery.resultLink(title).shouldBe(visible).toWebElement();
         var keyboard = new Actions(browser.getWebDriver());
         for (int tabs = 0; tabs < 30 && !browser.switchTo().activeElement().equals(link); tabs++) {
             keyboard.sendKeys(Keys.TAB).perform();
@@ -223,58 +223,42 @@ public class BrowserDiscoverySmokeIT {
         assertThat(browser.switchTo().activeElement()).isEqualTo(link);
         assertThat(browser.<Boolean>executeJavaScript("return arguments[0].matches(':focus-visible')", link)).isTrue();
         keyboard.sendKeys(Keys.ENTER).perform();
-        renter.listingHeading().shouldHave(exactText(title));
+        listingPage.heading().shouldHave(exactText(title));
 
         LocalDate today = LocalDate.now();
-        chooseDate("Check-in", "checkIn", today, today.plusDays(1));
-        chooseDate("Checkout", "checkOut", today, today.plusDays(2));
-        browser.$$("button").findBy(exactText("Estimate stay")).sendKeys(Keys.ENTER);
-        browser.$("section[aria-labelledby='estimate-heading']").shouldHave(text("Estimated total"));
-        renter.quoteButton().shouldBe(visible).sendKeys(Keys.ENTER);
-        renter.holdButton().shouldBe(visible).sendKeys(Keys.ENTER);
-        browser.$("body").shouldHave(text("Your dates are held"));
-        browser.$$("main a").findBy(exactText("Continue to checkout")).shouldBe(visible).sendKeys(Keys.ENTER);
-        browser.$("h1").shouldHave(exactText("Trips"));
+        new ReservationSteps(browser).selectStayDates(today, today.plusDays(1), today.plusDays(2));
+        reservation.estimateButton().sendKeys(Keys.ENTER);
+        reservation.root().shouldHave(text("Estimated total"));
+        reservation.quoteButton().shouldBe(visible).sendKeys(Keys.ENTER);
+        reservation.holdButton().shouldBe(visible).sendKeys(Keys.ENTER);
+        listingPage.body().shouldHave(text("Your dates are held"));
+        reservation.checkoutLink().shouldBe(visible).sendKeys(Keys.ENTER);
+        trips.heading().shouldHave(exactText("Trips"));
         assertThat(browser.getWebDriver().getCurrentUrl()).contains("/trips?hold=");
-        renter.payButton("/listings/" + listing).shouldBe(visible).sendKeys(Keys.ENTER);
-        renter.booking(title).row().shouldHave(text("Confirmed"));
-    }
-
-    private void chooseDate(String label, String field, LocalDate today, LocalDate date) {
-        String input = browser.$$("label").findBy(text(label)).getAttribute("for");
-        var picker = browser.$(By.id(input));
-        picker.sendKeys(Keys.ENTER);
-        picker.shouldHave(attribute("aria-expanded", "true"));
-        // The previous calendar can remain visible during its closing animation.
-        var calendar = browser.$(By.id(picker.getAttribute("aria-controls"))).shouldBe(visible);
-        if (!YearMonth.from(today).equals(YearMonth.from(date))) {
-            calendar.$("button[aria-label='Next month']").shouldBe(visible).sendKeys(Keys.ENTER);
-        }
-        String day = date.format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH));
-        calendar.$("button[aria-label='" + day + "']:not([data-outside])").shouldBe(visible).sendKeys(Keys.ENTER);
-        browser.$("input[name='" + field + "']").shouldHave(attribute("value", date.toString()));
-        picker.shouldHave(attribute("aria-expanded", "false"));
+        trips.reservation("/listings/" + listing).payButton().shouldBe(visible).sendKeys(Keys.ENTER);
+        trips.booking(title).root().shouldHave(text("Confirmed"));
     }
 
     @Test(groups = "smoke")
     public void mobileListLoadsTheMapOnDemandAndRetainsDates() {
         startBrowser(true, "390x844");
         browser.open("/");
-        browser.$("h1").shouldBe(visible);
-        assertThat(browser.<Boolean>executeJavaScript("""
-                return document.querySelector('header').getBoundingClientRect().bottom
-                    <= document.querySelector('h1').getBoundingClientRect().top;
-                """)).isTrue();
-        submitSearchDates();
-        browser.$(RESULTS).shouldHave(text("for 1 night"));
-        var map = new DiscoveryPage(browser);
-        map.canvas().shouldNot(exist);
-        browser.$$("button").findBy(exactText("Show map")).click();
-        map.canvas().shouldBe(visible);
-        browser.$$("button").findBy(exactText("Show list")).click();
-        map.canvas().shouldNot(exist);
-        browser.$(RESULTS).shouldHave(text("for 1 night"));
-        resultLink("Riverside apartment").shouldBe(visible);
+        discovery.heading().shouldBe(visible);
+        assertThat(new NavigationHeader(browser).isAbove(discovery.heading())).isTrue();
+        searchOneNightStay();
+        discovery.results().shouldHave(text("for 1 night"));
+        discovery.canvas().shouldNot(exist);
+        discovery.showMap();
+        discovery.canvas().shouldBe(visible);
+        discovery.showList();
+        discovery.canvas().shouldNot(exist);
+        discovery.results().shouldHave(text("for 1 night"));
+        discovery.resultLink("Riverside apartment").shouldBe(visible);
+    }
+
+    private void searchOneNightStay() {
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Warsaw"));
+        new ReservationSteps(browser).searchForStay(today, today.plusDays(2), today.plusDays(3));
     }
 
     private void startBrowser(boolean mapAvailable) {
@@ -284,14 +268,8 @@ public class BrowserDiscoverySmokeIT {
     private void startBrowser(boolean mapAvailable, String size) {
         var chrome = new ChromeOptions().enableBiDi();
         chrome.addArguments(mapAvailable ? "--enable-unsafe-swiftshader" : "--disable-webgl");
-        browser = new SelenideDriver(new SelenideConfig()
-                .baseUrl(BASE_URL).browser("chrome").headless(true)
-                .browserSize(size).timeout(15_000)
-                .reportsFolder("target/selenide").browserCapabilities(chrome));
-    }
-
-    private SelenideElement resultLink(String title) {
-        return browser.$(RESULTS).$$("a").findBy(exactText(title));
+        browser = new SelenideDriver(BrowserConfiguration.chrome(BASE_URL, size, 15_000).browserCapabilities(chrome));
+        discovery = new DiscoveryPage(browser);
     }
 
     private void interceptSearch(Network network) {
