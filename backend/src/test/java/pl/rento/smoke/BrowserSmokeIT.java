@@ -328,6 +328,18 @@ public class BrowserSmokeIT {
 
         String block = requestAs(owner).contentType(JSON).body(dates)
                 .post("/api/owner/listings/{id}/blocks", listing).then().statusCode(201).extract().path("id");
+        panel.$$("button").findBy(exactText("Estimate stay")).click();
+        panel.shouldHave(text("These dates are no longer available"));
+        panel.shouldNotHave(text("Quoted total"));
+        renter.holdButton().shouldNot(exist);
+        assertNoHold(account, listing);
+
+        requestAs(owner).delete("/api/owner/listings/{id}/blocks/{blockId}", listing, block).then().statusCode(204);
+        panel.$$("button").findBy(exactText("Check availability again")).click();
+        renter.quoteButton().click();
+        panel.shouldHave(text("Quoted total"));
+        block = requestAs(owner).contentType(JSON).body(dates)
+                .post("/api/owner/listings/{id}/blocks", listing).then().statusCode(201).extract().path("id");
         renter.holdButton().click();
         panel.shouldHave(text("These dates are no longer available"));
         renter.holdButton().shouldNot(exist);
@@ -413,8 +425,29 @@ public class BrowserSmokeIT {
         browser.refresh();
         panel.shouldHave(text("Your dates are held"));
         assertThat(panel.$("time").getAttribute("datetime")).isEqualTo(heldUntil);
+        String heldUntilLabel = panel.$("time").getText();
+        browser.open("/listings/" + listingId.toUpperCase(java.util.Locale.ROOT)
+                + "?checkIn=" + checkIn + "&checkOut=" + checkIn.plusDays(2));
+        panel.shouldHave(text("Your dates are held"));
         renter.quoteButton().shouldNot(exist);
+
+        String otherListing = deployment.createPrivateDraft(owner, "Other held rental " + UUID.randomUUID(), "Fictional 8, Warsaw")
+                .then().statusCode(201).extract().path("id");
+        deployment.setPublication(owner, otherListing, true).then().statusCode(200);
+        String otherQuote = requestAs(deployment.signIn(deployment.renter)).contentType(JSON)
+                .body(Map.of("checkIn", checkIn.toString(), "checkOut", checkIn.plusDays(2).toString()))
+                .post("/api/listings/{id}/stay-quotes", otherListing).then().statusCode(201).extract().path("id");
+        requestAs(deployment.signIn(deployment.renter)).put("/api/renter/holds/{quoteId}", otherQuote).then().statusCode(200);
+
         browser.$$("a").findBy(exactText("Continue to checkout")).click();
+        browser.$("h2").shouldHave(exactText("Selected reservation"));
+        assertThat(browser.getWebDriver().getCurrentUrl()).contains("/trips?hold=");
+        var selected = browser.$("li:has(a[href^='" + listingPath + "?'])");
+        selected.shouldHave(text(title), text("Warsaw time"));
+        selected.$("time").shouldHave(exactText(heldUntilLabel));
+        browser.refresh();
+        selected.shouldHave(text(title));
+        browser.$("li:has(a[href^='/listings/" + otherListing + "?'])").shouldNot(exist);
         renter.payButton(listingPath).click();
         var booking = renter.booking(title);
         booking.button("Show address").click();
