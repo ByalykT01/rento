@@ -6,6 +6,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpSessionEvent;
+import jakarta.servlet.http.HttpSessionListener;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
@@ -17,7 +19,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import pl.rento.messaging.Conversations.MessageStored;
 
 @Component
-class ConversationEvents {
+class ConversationEvents implements HttpSessionListener {
     private final Set<Subscription> subscriptions = ConcurrentHashMap.newKeySet();
     private final TaskExecutor executor;
 
@@ -34,6 +36,15 @@ class ConversationEvents {
         subscriptions.add(subscription);
         send(subscription, SseEmitter.event().comment("connected"));
         return emitter;
+    }
+
+    @Override
+    public void sessionDestroyed(HttpSessionEvent event) {
+        for (var subscription : subscriptions) {
+            if (subscription.session().equals(event.getSession())) {
+                close(subscription);
+            }
+        }
     }
 
     @TransactionalEventListener
@@ -74,8 +85,9 @@ class ConversationEvents {
     }
 
     private void close(Subscription subscription) {
-        subscriptions.remove(subscription);
-        subscription.emitter().complete();
+        if (subscriptions.remove(subscription)) {
+            subscription.emitter().complete();
+        }
     }
 
     private record Subscription(UUID conversationId, HttpSession session, SseEmitter emitter) {}

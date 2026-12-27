@@ -3,6 +3,7 @@ package pl.rento.owner;
 import java.io.IOException;
 import java.util.ArrayList;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -24,6 +25,7 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
@@ -35,7 +37,13 @@ class OwnerSecurity {
         boolean staging = environment.matchesProfiles("private-staging");
         boolean ownerEnabled = staging || environment.matchesProfiles("local-owner");
         boolean renterEnabled = staging || environment.matchesProfiles("local-renter");
+        var paths = PathPatternRequestMatcher.withDefaults();
+        var stream = paths.matcher(HttpMethod.GET, "/api/conversations/{id}/events");
         http.authorizeHttpRequests(requests -> requests
+                // MVC redispatches the authorized stream to finish it, even after logout invalidates the session.
+                .requestMatchers(request -> request.getDispatcherType() == DispatcherType.ASYNC
+                        && stream.matches(request)
+                        && WebAsyncUtils.getAsyncManager(request).hasConcurrentResult()).permitAll()
                 .requestMatchers("/api/owner/**").hasRole("OWNER")
                 .requestMatchers("/api/renter/**").hasRole("RENTER")
                 .requestMatchers("/api/conversations", "/api/conversations/**").hasAnyRole("OWNER", "RENTER")
@@ -46,7 +54,6 @@ class OwnerSecurity {
                 .requestMatchers(HttpMethod.POST, "/api/listings/{id}/stay-quotes", "/api/payments/payu/notifications").permitAll()
                 .requestMatchers("/api/**").denyAll()
                 .anyRequest().permitAll());
-        var paths = PathPatternRequestMatcher.withDefaults();
         var api = paths.matcher("/api/**");
         AccessDeniedHandler browserDenied = new AccessDeniedHandlerImpl();
         AccessDeniedHandler denied = (request, response, cause) -> {
