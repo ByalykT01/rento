@@ -19,4 +19,11 @@ public record ListingFixture(String title, double longitude, double latitude, In
                 .param(id).param(nightlyRateGrosz).update();
         return id;
     }
+
+    public static void remove(JdbcClient jdbc, UUID listing) {
+        jdbc.sql("DELETE FROM reservation_holds WHERE unit_id = ?").param(listing).update();
+        jdbc.sql("DELETE FROM stay_quotes WHERE unit_id = ?").param(listing).update();
+        jdbc.sql("DELETE FROM listing_units WHERE listing_id = ?").param(listing).update();
+        jdbc.sql("DELETE FROM listings WHERE id = ?").param(listing).update();
+    }
 }

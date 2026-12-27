@@ -57,22 +57,13 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
     @Test(groups = {"integration", "regression"})
     public void declinedPaymentLeavesHoldAvailableForRetry() throws Exception {
         holds.accept(renter, quoteId);
-        var renterAccount = user(RENTER_USERNAME).roles("RENTER");
-        String endpoint = "/api/renter/bookings/{id}";
-
-        mvc.perform(put(endpoint, quoteId).with(renterAccount).with(csrf()).contentType(APPLICATION_JSON)
-                        .content("""
-                                {"outcome":"DECLINE"}
-                                """))
+        payAs(RENTER_USERNAME, "DECLINE")
                 .andExpect(status().isPaymentRequired())
                 .andExpect(jsonPath("$.detail").value("Demo payment declined"));
         assertThat(holds.active(renter)).extracting(HoldService.Hold::quoteId).contains(quoteId);
         assertThat(checkout.list(renter)).extracting(BookingService.Booking::id).doesNotContain(quoteId);
 
-        mvc.perform(put(endpoint, quoteId).with(renterAccount).with(csrf()).contentType(APPLICATION_JSON)
-                        .content("""
-                                {"outcome":"APPROVE"}
-                                """))
+        payAs(RENTER_USERNAME, "APPROVE")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CAPTURE_PENDING"));
     }
@@ -82,10 +73,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
         holds.accept(renter, quoteId);
         jdbc.sql("UPDATE reservation_holds SET expires_at = now() WHERE quote_id = ?").param(quoteId).update();
 
-        mvc.perform(put("/api/renter/bookings/{id}", quoteId).with(user(RENTER_USERNAME).roles("RENTER"))
-                        .with(csrf()).contentType(APPLICATION_JSON).content("""
-                                {"outcome":"APPROVE"}
-                                """))
+        payAs(RENTER_USERNAME, "APPROVE")
                 .andExpect(status().isGone())
                 .andExpect(jsonPath("$.detail").value("Hold expired"));
         assertThat(checkout.list(renter)).extracting(BookingService.Booking::id).doesNotContain(quoteId);
@@ -95,10 +83,7 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
     public void anotherRenterCannotPayForHold() throws Exception {
         holds.accept(renter, quoteId);
 
-        mvc.perform(put("/api/renter/bookings/{id}", quoteId).with(user("other-renter").roles("RENTER"))
-                        .with(csrf()).contentType(APPLICATION_JSON).content("""
-                                {"outcome":"APPROVE"}
-                                """))
+        payAs("other-renter", "APPROVE")
                 .andExpect(status().isNotFound());
 
         assertThat(holds.active(renter)).extracting(HoldService.Hold::quoteId).contains(quoteId);
@@ -121,28 +106,18 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
         checkout.captureAuthorizedPayments();
 
         var booking = checkout.list(renter).getFirst();
+        checkout.captureAuthorizedPayments();
+        assertThat(checkout.list(renter)).containsExactly(booking);
         assertThat(booking.status()).isEqualTo(BookingService.BookingStatus.CONFIRMED);
         assertThat(booking.totalGrosz()).isEqualTo(50_000);
         assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
         assertThat(jdbc.sql(acceptanceTime).param(quoteId).query(OffsetDateTime.class).optional()).isEqualTo(acceptedAt);
-    }
-
-    @Test(groups = {"integration", "regression"})
-    public void repeatedCaptureAndPaymentKeepOneBooking() {
-        authorizePayment();
-        checkout.captureAuthorizedPayments();
-        var booking = checkout.list(renter).getFirst();
-
-        checkout.captureAuthorizedPayments();
-
-        assertThat(booking.status()).isEqualTo(BookingService.BookingStatus.CONFIRMED);
-        assertThat(checkout.pay(renter, quoteId, APPROVE)).isEqualTo(booking);
         assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE hold_id = ?")
                 .param(quoteId).query(Integer.class).single()).isEqualTo(1);
     }
 
     @Test(groups = {"integration", "regression"})
-    public void pendingPaymentMetricsReportStalledAndLegacyPaymentsUntilCapture() {
+    public void pendingPaymentMetricsReportAgeAndMissingTimestampsUntilCapture() {
         var oldest = metrics.get("rento.payment.pending.oldest").gauge();
         var missing = metrics.get("rento.payment.pending.missing.timestamps").gauge();
         assertThat(oldest.value()).isZero();
@@ -204,8 +179,8 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
     }
 
     @Test(groups = {"integration", "regression"})
-    public void ownerSeesBookingOnlyAfterCapture() throws Exception {
-        assertThat(authorizePayment().status()).isEqualTo(BookingService.BookingStatus.CAPTURE_PENDING);
+    public void onlyListingOwnerSeesCapturedBookings() throws Exception {
+        authorizePayment();
         ownerBookings("test-owner").andExpect(status().isOk()).andExpect(content().json("[]"));
 
         checkout.captureAuthorizedPayments();
@@ -215,19 +190,42 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
                 .andExpect(content().json("""
                         [{"checkIn":"%s","checkOut":"%s","currency":"PLN","totalGrosz":50000}]
                         """.formatted(checkIn, checkIn.plusDays(2)), JsonCompareMode.STRICT));
-    }
-
-    @Test(groups = {"integration", "regression"})
-    public void anotherOwnerCannotSeeBooking() throws Exception {
-        authorizePayment();
-        checkout.captureAuthorizedPayments();
 
         ownerBookings("other-owner").andExpect(status().isNotFound());
     }
 
     @Test(groups = {"integration", "regression"})
-    public void demoWorkerAndCommandsCannotMutateProviderBookings() throws Exception {
+    public void demoCaptureIgnoresProviderBookings() {
         authorizePayment();
+        pendingProviderBooking();
+
+        checkout.captureAuthorizedPayments();
+
+        assertThat(checkout.list(renter)).extracting(BookingService.Booking::status)
+                .containsExactly(BookingService.BookingStatus.CONFIRMED, BookingService.BookingStatus.CAPTURE_PENDING);
+        assertThat(metrics.get("rento.payment.pending.oldest").gauge().value()).isZero();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void demoCommandsRejectProviderBookings() throws Exception {
+        authorizePayment();
+        var provider = pendingProviderBooking();
+        checkout.captureAuthorizedPayments();
+
+        var account = user(RENTER_USERNAME).roles("RENTER");
+        mvc.perform(put("/api/renter/bookings/{id}", provider).with(account).with(csrf())
+                        .contentType(APPLICATION_JSON).content("{\"outcome\":\"APPROVE\"}"))
+                .andExpect(status().isConflict());
+
+        jdbc.sql("UPDATE reservation_holds SET booking_status = 'CONFIRMED' WHERE quote_id = ?")
+                .param(provider).update();
+        mvc.perform(put("/api/renter/bookings/{id}/cancellation", provider).with(account).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/renter/bookings").with(account))
+                .andExpect(jsonPath("$[1].cancellable").value(false));
+    }
+
+    private UUID pendingProviderBooking() {
         var provider = quotes.issue(listingId, new StayDates(checkIn.plusDays(2), checkIn.plusDays(4)));
         holds.accept(renter, provider.id());
         jdbc.sql("""
@@ -235,23 +233,14 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
                     payment_accepted_at = clock_timestamp() - interval '90 seconds'
                 WHERE quote_id = ?
                 """).param(provider.id()).update();
+        return provider.id();
+    }
 
-        checkout.captureAuthorizedPayments();
-
-        assertThat(checkout.list(renter)).extracting(BookingService.Booking::status)
-                .containsExactly(BookingService.BookingStatus.CONFIRMED, BookingService.BookingStatus.CAPTURE_PENDING);
-        assertThat(metrics.get("rento.payment.pending.oldest").gauge().value()).isZero();
-        var account = user(RENTER_USERNAME).roles("RENTER");
-        mvc.perform(put("/api/renter/bookings/{id}", provider.id()).with(account).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"outcome\":\"APPROVE\"}"))
-                .andExpect(status().isConflict());
-
-        jdbc.sql("UPDATE reservation_holds SET booking_status = 'CONFIRMED' WHERE quote_id = ?")
-                .param(provider.id()).update();
-        mvc.perform(put("/api/renter/bookings/{id}/cancellation", provider.id()).with(account).with(csrf()))
-                .andExpect(status().isConflict());
-        mvc.perform(get("/api/renter/bookings").with(account))
-                .andExpect(jsonPath("$[1].cancellable").value(false));
+    private ResultActions payAs(String username, String outcome) throws Exception {
+        return mvc.perform(put("/api/renter/bookings/{id}", quoteId).with(user(username).roles("RENTER"))
+                .with(csrf()).contentType(APPLICATION_JSON).content("""
+                        {"outcome":"%s"}
+                        """.formatted(outcome)));
     }
 
     private BookingService.Booking authorizePayment() {

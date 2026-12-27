@@ -47,16 +47,18 @@ public class BookingCancellationPostgisTest extends AbstractTransactionalTestNGS
     }
 
     @Test(groups = {"integration", "regression"})
-    public void cancelledStayCanBeBookedByAnotherRenter() throws Exception {
+    public void retryingCancellationPreservesTheNewRentersBooking() throws Exception {
         LocalDate checkIn = LocalDate.now().plusDays(7);
         var dates = new StayDates(checkIn, checkIn.plusDays(2));
         UUID bookingId = confirmBooking(RENTER, dates);
         mvc.perform(get(OWNER_BOOKINGS, listingId).with(user("test-owner").roles("OWNER")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].checkIn").value(checkIn.toString()));
 
-        mvc.perform(put(CANCELLATION, bookingId).with(user(RENTER).roles("RENTER")).with(csrf()))
+        var cancel = put(CANCELLATION, bookingId).with(user(RENTER).roles("RENTER")).with(csrf());
+        String cancelled = mvc.perform(cancel)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
-                .andExpect(jsonPath("$.cancellable").value(false));
+                .andExpect(jsonPath("$.cancellable").value(false))
+                .andReturn().getResponse().getContentAsString();
 
         mvc.perform(get(RENTER_BOOKINGS).with(user(RENTER).roles("RENTER")))
                 .andExpect(status().isOk())
@@ -67,27 +69,10 @@ public class BookingCancellationPostgisTest extends AbstractTransactionalTestNGS
 
         UUID replacement = confirmBooking(OTHER_RENTER, dates);
         assertThat(replacement).isNotEqualTo(bookingId);
-        mvc.perform(get(RENTER_BOOKINGS).with(user(OTHER_RENTER).roles("RENTER")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(replacement.toString()))
-                .andExpect(jsonPath("$[0].status").value("CONFIRMED"));
-    }
-
-    @Test(groups = {"integration", "regression"})
-    public void cancellationRetryKeepsReplacementBooking() throws Exception {
-        LocalDate checkIn = LocalDate.now().plusDays(7);
-        var dates = new StayDates(checkIn, checkIn.plusDays(2));
-        UUID bookingId = confirmBooking(RENTER, dates);
-        var cancel = put(CANCELLATION, bookingId).with(user(RENTER).roles("RENTER")).with(csrf());
-        String cancelled = mvc.perform(cancel).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        UUID replacement = confirmBooking(OTHER_RENTER, dates);
-
+        assertReplacementConfirmed(replacement);
         mvc.perform(cancel).andExpect(status().isOk()).andExpect(content().json(cancelled, JsonCompareMode.STRICT));
 
-        mvc.perform(get(RENTER_BOOKINGS).with(user(OTHER_RENTER).roles("RENTER")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(replacement.toString()))
-                .andExpect(jsonPath("$[0].status").value("CONFIRMED"));
+        assertReplacementConfirmed(replacement);
         mvc.perform(get(OWNER_BOOKINGS, listingId).with(user("test-owner").roles("OWNER")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].checkIn").value(checkIn.toString()));
         mvc.perform(get("/api/listings/{id}/stay-estimate", listingId)
@@ -149,6 +134,12 @@ public class BookingCancellationPostgisTest extends AbstractTransactionalTestNGS
         mvc.perform(get(path, bookingId).with(user(RENTER).roles("RENTER")))
                 .andExpect(status().isOk());
 
+        UUID completedId = bookingEndingOn(today);
+        mvc.perform(get(path, completedId).with(user(RENTER).roles("RENTER")))
+                .andExpect(status().isNotFound());
+    }
+
+    private UUID bookingEndingOn(LocalDate today) {
         UUID completedId = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO reservation_holds (quote_id, renter, unit_id, check_in, check_out, currency,
@@ -159,8 +150,14 @@ public class BookingCancellationPostgisTest extends AbstractTransactionalTestNGS
                 INSERT INTO unit_calendar (id, unit_id, check_in, check_out, hold_id)
                 VALUES (?, ?, ?, ?, ?)
                 """).params(UUID.randomUUID(), listingId, today.minusDays(2), today, completedId).update();
-        mvc.perform(get(path, completedId).with(user(RENTER).roles("RENTER")))
-                .andExpect(status().isNotFound());
+        return completedId;
+    }
+
+    private void assertReplacementConfirmed(UUID replacement) throws Exception {
+        mvc.perform(get(RENTER_BOOKINGS).with(user(OTHER_RENTER).roles("RENTER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(replacement.toString()))
+                .andExpect(jsonPath("$[0].status").value("CONFIRMED"));
     }
 
     private UUID confirmBooking(String username, StayDates dates) {

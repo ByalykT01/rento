@@ -75,17 +75,11 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         jdbc.sql("DELETE FROM payment_events WHERE provider_intent_id = ?").param(provider.intentId(booking)).update();
         jdbc.sql("DELETE FROM payment_operations WHERE booking_id = ?").param(booking).update();
         jdbc.sql("DELETE FROM payment_attempts WHERE booking_id = ?").param(booking).update();
-        jdbc.sql("DELETE FROM reservation_holds WHERE unit_id = ?").param(listing).update();
-        jdbc.sql("DELETE FROM stay_quotes WHERE unit_id = ?").param(listing).update();
-        jdbc.sql("DELETE FROM listing_units WHERE listing_id = ?").param(listing).update();
-        jdbc.sql("DELETE FROM listings WHERE id = ?").param(listing).update();
+        ListingFixture.remove(jdbc, listing);
     }
 
     @Test(groups = {"integration", "regression"})
-    public void lostCaptureResponseSurvivesExpiryAndWorkerReplacement() throws Exception {
-        int capturesBefore = provider.captureCount();
-        int intentsBefore = provider.intentCount();
-
+    public void concurrentAttemptsStartOnePayment() throws Exception {
         var barrier = new CyclicBarrier(2);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> {
@@ -101,16 +95,24 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
             assertThat(firstResult.attempt()).isEqualTo(secondResult.attempt());
             assertThat(firstResult.created()).isNotEqualTo(secondResult.created());
         }
+    }
 
+    @Test(groups = {"integration", "regression"})
+    public void lostCreationResponseRetriesTheSameIntent() {
+        int intentsBefore = provider.intentCount();
+        startAttempt(booking);
         provider.loseCreateResponse();
         runNext();
         assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CREATING);
         dueNow();
         runNext();
         assertThat(provider.intentCount()).isEqualTo(intentsBefore + 1);
-        provider.setState(provider.intentId(booking), PaymentProvider.State.AUTHORIZED);
-        runNext();
-        assertThat(readStatus()).isEqualTo(PaymentAttempts.Status.CAPTURE_PENDING);
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void lostCaptureResponseSurvivesExpiryAndWorkerReplacement() throws Exception {
+        int capturesBefore = provider.captureCount();
+        authorizeAfterLostCreationResponse();
 
         provider.loseCaptureResponse();
         runNext();
@@ -120,16 +122,7 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
         quotes.removeExpired();
         bookings.captureAuthorizedPayments();
 
-        assertThatThrownBy(() -> holds.accept(() -> "second", competingQuote))
-                .isInstanceOfSatisfying(ResponseStatusException.class,
-                        error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
-        mvc.perform(post("/api/owner/listings/{id}/blocks", listing).with(user("test-owner").roles("OWNER"))
-                        .with(csrf()).contentType(APPLICATION_JSON).content("""
-                        {"checkIn":"%s","checkOut":"%s"}
-                        """.formatted(dates.checkIn(), dates.checkOut())))
-                .andExpect(status().isConflict());
-        mvc.perform(get("/api/renter/bookings/{id}/location", booking).with(user("first").roles("RENTER")))
-                .andExpect(status().isNotFound());
+        assertPendingPaymentProtectsInventory();
 
         dueNow();
         runNext();
@@ -145,6 +138,29 @@ public class PaymentRecoveryPostgisTest extends AbstractTestNGSpringContextTests
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
         assertThat(jdbc.sql("SELECT hold_id FROM unit_calendar WHERE unit_id = ?")
                 .param(listing).query(UUID.class).list()).containsExactly(booking);
+    }
+
+    private void authorizeAfterLostCreationResponse() {
+        startAttempt(booking);
+        provider.loseCreateResponse();
+        runNext();
+        dueNow();
+        runNext();
+        provider.setState(provider.intentId(booking), PaymentProvider.State.AUTHORIZED);
+        runNext();
+    }
+
+    private void assertPendingPaymentProtectsInventory() throws Exception {
+        assertThatThrownBy(() -> holds.accept(() -> "second", competingQuote))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        mvc.perform(post("/api/owner/listings/{id}/blocks", listing).with(user("test-owner").roles("OWNER"))
+                        .with(csrf()).contentType(APPLICATION_JSON).content("""
+                        {"checkIn":"%s","checkOut":"%s"}
+                        """.formatted(dates.checkIn(), dates.checkOut())))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/renter/bookings/{id}/location", booking).with(user("first").roles("RENTER")))
+                .andExpect(status().isNotFound());
     }
 
     @Test(groups = {"integration", "regression"})

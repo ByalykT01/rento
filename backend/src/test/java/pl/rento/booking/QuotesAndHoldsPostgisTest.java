@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.testng.AbstractTransactionalTestNGSpringContextTests;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
@@ -39,6 +40,15 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
     @Autowired HoldService holds;
     @Autowired MockMvc mvc;
 
+    private UUID listingId;
+    private UUID quoteId;
+
+    @BeforeMethod(alwaysRun = true)
+    public void issueQuote() {
+        listingId = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
+        quoteId = quotes.issue(listingId, STAY).id();
+    }
+
     @Test(groups = {"integration", "regression"})
     public void pastArrivalCannotBeQuotedOrHeld() throws Exception {
         mvc.perform(post("/api/listings/{id}/stay-quotes", listingId)
@@ -50,17 +60,8 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
                 UPDATE stay_quotes SET check_in = DATE '2020-01-01', check_out = DATE '2020-01-03'
                 WHERE id = ?
                 """).param(quoteId).update();
-        mvc.perform(put(HOLD_ENDPOINT, quoteId).with(user(RENTER).roles("RENTER")).with(csrf()))
+        holdAs(RENTER, quoteId)
                 .andExpect(status().isGone());
-    }
-
-    private UUID listingId;
-    private UUID quoteId;
-
-    @BeforeMethod(alwaysRun = true)
-    public void issueQuote() {
-        listingId = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
-        quoteId = quotes.issue(listingId, STAY).id();
     }
 
     @Test(groups = {"integration", "regression"})
@@ -70,14 +71,14 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
 
         mvc.perform(get("/api/stay-quotes/{id}", quoteId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.price.totalGrosz").value(50_000));
-        mvc.perform(put(HOLD_ENDPOINT, quoteId).with(user(RENTER).roles("RENTER")).with(csrf()))
+        holdAs(RENTER, quoteId)
                 .andExpect(status().isPreconditionFailed())
                 .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://github.com/ByalykT01/rento#price-changed"));
         assertThat(holds.active(() -> RENTER)).extracting(HoldService.Hold::quoteId).doesNotContain(quoteId);
 
         var currentQuote = quotes.issue(listingId, STAY);
-        mvc.perform(put(HOLD_ENDPOINT, currentQuote.id()).with(user(RENTER).roles("RENTER")).with(csrf()))
+        holdAs(RENTER, currentQuote.id())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalGrosz").value(60_000));
     }
@@ -112,7 +113,7 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
         jdbc.sql("UPDATE stay_quotes SET expires_at = statement_timestamp() WHERE id = ?").param(quoteId).update();
 
         mvc.perform(get("/api/stay-quotes/{id}", quoteId)).andExpect(status().isNotFound());
-        mvc.perform(put(HOLD_ENDPOINT, quoteId).with(user(RENTER).roles("RENTER")).with(csrf()))
+        holdAs(RENTER, quoteId)
                 .andExpect(status().isGone())
                 .andExpect(jsonPath("$.detail").value("Request a fresh quote"));
     }
@@ -122,7 +123,7 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
         var competingQuote = quotes.issue(listingId, STAY);
         holds.accept(() -> RENTER, quoteId);
 
-        mvc.perform(put(HOLD_ENDPOINT, competingQuote.id()).with(user(OTHER_RENTER).roles("RENTER")).with(csrf()))
+        holdAs(OTHER_RENTER, competingQuote.id())
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("Stay dates are unavailable"));
         assertThat(holds.active(() -> RENTER)).extracting(HoldService.Hold::quoteId).contains(quoteId);
@@ -158,11 +159,15 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
     public void quoteCannotClaimInventoryAfterListingIsUnpublished() throws Exception {
         jdbc.sql("UPDATE listings SET status = 'DRAFT' WHERE id = ?").param(listingId).update();
 
-        mvc.perform(put(HOLD_ENDPOINT, quoteId).with(user(RENTER).roles("RENTER")).with(csrf()))
+        holdAs(RENTER, quoteId)
                 .andExpect(status().isNotFound());
 
         assertThat(holds.active(() -> RENTER)).extracting(HoldService.Hold::quoteId).doesNotContain(quoteId);
         assertThat(jdbc.sql("SELECT count(*) FROM unit_calendar WHERE unit_id = ?")
                 .param(listingId).query(Long.class).single()).isZero();
+    }
+
+    private ResultActions holdAs(String renter, UUID quote) throws Exception {
+        return mvc.perform(put(HOLD_ENDPOINT, quote).with(user(renter).roles("RENTER")).with(csrf()));
     }
 }

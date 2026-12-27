@@ -52,10 +52,7 @@ public class CheckoutConcurrencyPostgisTest extends AbstractTestNGSpringContextT
 
     @AfterMethod(alwaysRun = true)
     public void deleteListing() {
-        jdbc.sql("DELETE FROM reservation_holds WHERE unit_id = ?").param(listingId).update();
-        jdbc.sql("DELETE FROM stay_quotes WHERE unit_id = ?").param(listingId).update();
-        jdbc.sql("DELETE FROM listing_units WHERE listing_id = ?").param(listingId).update();
-        jdbc.sql("DELETE FROM listings WHERE id = ?").param(listingId).update();
+        ListingFixture.remove(jdbc, listingId);
     }
 
     @Test(groups = {"integration", "regression"})
