@@ -12,6 +12,7 @@ import org.openqa.selenium.bidi.network.InterceptPhase;
 import org.testng.annotations.Test;
 import pl.rento.smoke.pages.ListingPage;
 import pl.rento.smoke.pages.LoginPage;
+import pl.rento.smoke.pages.ReservationPanel;
 import pl.rento.smoke.pages.TripsPage;
 import pl.rento.smoke.steps.AuthenticationSteps;
 import pl.rento.smoke.steps.ReservationSteps;
@@ -37,10 +38,7 @@ public class ReservationBrowserSmokeIT extends BrowserScenario {
         String listing = fixtures.publishedListing(title, address);
         LocalDate checkIn = LocalDate.now().plusDays(21);
 
-        authentication.signIn(deployment.renter.username(), deployment.renter.password());
-        listingPage.openStay(listing, checkIn, checkIn.plusDays(2));
-        var reservation = listingPage.reservation();
-        reservation.requestQuote();
+        var reservation = requestQuoteAsRenter(listing, checkIn, checkIn.plusDays(2));
         reservation.root().shouldHave(text("Quoted total"), text("500.00"));
 
         fixtures.changePublishedNightlyRate(listing, title, address, 300);
@@ -63,10 +61,7 @@ public class ReservationBrowserSmokeIT extends BrowserScenario {
         LocalDate checkIn = LocalDate.now().plusDays(21);
         LocalDate checkOut = checkIn.plusDays(2);
 
-        authentication.signIn(deployment.renter.username(), deployment.renter.password());
-        listingPage.openStay(listing, checkIn, checkOut);
-        var reservation = listingPage.reservation();
-        reservation.requestQuote();
+        var reservation = requestQuoteAsRenter(listing, checkIn, checkOut);
         reservation.root().shouldHave(text("Quoted total"));
 
         String block = fixtures.blockDates(listing, checkIn, checkOut);
@@ -97,8 +92,7 @@ public class ReservationBrowserSmokeIT extends BrowserScenario {
         String title = "Sign-in stay " + UUID.randomUUID();
         String listing = fixtures.publishedListing(title, "Fictional 12, Warsaw");
         LocalDate checkIn = LocalDate.now().plusDays(28);
-        String path = "/listings/" + listing + "?checkIn=" + checkIn + "&checkOut=" + checkIn.plusDays(2);
-        listingPage.open(path);
+        listingPage.openStay(listing, checkIn, checkIn.plusDays(2));
         var reservation = listingPage.reservation();
         var panel = reservation.root();
         reservation.requestQuote();
@@ -109,6 +103,20 @@ public class ReservationBrowserSmokeIT extends BrowserScenario {
         reservation.holdButton().shouldNot(exist);
         reservation.requestQuote();
 
+        attemptHoldWithExpiredQuote(reservation);
+        reservationSteps.quoteAndHold(reservation);
+        panel.shouldHave(text("Your dates are held"));
+    }
+
+    private ReservationPanel requestQuoteAsRenter(String listing, LocalDate checkIn, LocalDate checkOut) {
+        authentication.signIn(deployment.renter.username(), deployment.renter.password());
+        listingPage.openStay(listing, checkIn, checkOut);
+        var reservation = listingPage.reservation();
+        reservation.requestQuote();
+        return reservation;
+    }
+
+    private void attemptHoldWithExpiredQuote(ReservationPanel reservation) {
         var expired = new AtomicBoolean();
         try (var network = new Network(browser.getWebDriver())) {
             network.onBeforeRequestSent(event -> {
@@ -123,13 +131,11 @@ public class ReservationBrowserSmokeIT extends BrowserScenario {
             });
             String intercept = network.addIntercept(new AddInterceptParameters(InterceptPhase.BEFORE_REQUEST_SENT));
             reservation.holdDates();
-            panel.shouldHave(text("This quote is no longer available"));
+            reservation.root().shouldHave(text("This quote is no longer available"));
             reservation.holdButton().shouldNot(exist);
             network.removeIntercept(intercept);
         }
         assertThat(expired).isTrue();
-        reservationSteps.quoteAndHold(reservation);
-        panel.shouldHave(text("Your dates are held"));
     }
 
     @Test(groups = "smoke")
@@ -146,20 +152,44 @@ public class ReservationBrowserSmokeIT extends BrowserScenario {
         listingPage.body().shouldNotHave(text(address));
         var reservation = listingPage.reservation();
         reservationSteps.quoteAndHold(reservation);
+        String expiry = verifyHoldAfterRefresh(reservation, listingId, checkIn);
+
+        String otherListing = fixtures.publishedListing("Other held rental " + UUID.randomUUID(), "Fictional 8, Warsaw");
+        fixtures.holdStay(deployment.signIn(deployment.renter), otherListing, checkIn, checkIn.plusDays(2));
+
+        paySelectedHold(reservation, listingPath, title, otherListing, expiry);
+
+        var booking = trips.booking(title);
+        booking.showAddress();
+        booking.root().shouldHave(text(address));
+
+        booking.hideAddress();
+        trips.body().shouldNotHave(text(address));
+        booking.showAddress();
+        booking.root().shouldHave(text(address));
+
+        cancelAfterDismissingDialog(booking);
+        booking.root().shouldHave(text("Cancelled"));
+        trips.body().shouldNotHave(text(address));
+        booking.showAddressButton().shouldNot(exist);
+        booking.hideAddressButton().shouldNot(exist);
+    }
+
+    private String verifyHoldAfterRefresh(ReservationPanel reservation, String listingId, LocalDate checkIn) {
         var panel = reservation.root().shouldHave(text("Your dates are held"));
         String heldUntil = reservation.expiryTime().getAttribute("datetime");
         browser.refresh();
         panel.shouldHave(text("Your dates are held"));
         assertThat(reservation.expiryTime().getAttribute("datetime")).isEqualTo(heldUntil);
         String heldUntilLabel = reservation.expiryTime().getText();
-        browser.open("/listings/" + listingId.toUpperCase(java.util.Locale.ROOT)
-                + "?checkIn=" + checkIn + "&checkOut=" + checkIn.plusDays(2));
+        listingPage.openStay(listingId.toUpperCase(java.util.Locale.ROOT), checkIn, checkIn.plusDays(2));
         panel.shouldHave(text("Your dates are held"));
         reservation.quoteButton().shouldNot(exist);
+        return heldUntilLabel;
+    }
 
-        String otherListing = fixtures.publishedListing("Other held rental " + UUID.randomUUID(), "Fictional 8, Warsaw");
-        fixtures.holdStay(deployment.signIn(deployment.renter), otherListing, checkIn, checkIn.plusDays(2));
-
+    private void paySelectedHold(ReservationPanel reservation, String listingPath, String title,
+                                 String otherListing, String heldUntilLabel) {
         reservation.continueToCheckout();
         trips.selectedReservationHeading().shouldHave(exactText("Selected reservation"));
         assertThat(browser.getWebDriver().getCurrentUrl()).contains("/trips?hold=");
@@ -170,15 +200,9 @@ public class ReservationBrowserSmokeIT extends BrowserScenario {
         selected.root().shouldHave(text(title));
         trips.reservation("/listings/" + otherListing).root().shouldNot(exist);
         selected.payWithDemoFunds();
-        var booking = trips.booking(title);
-        booking.showAddress();
-        booking.root().shouldHave(text(address));
+    }
 
-        booking.hideAddress();
-        trips.body().shouldNotHave(text(address));
-        booking.showAddress();
-        booking.root().shouldHave(text(address));
-
+    private void cancelAfterDismissingDialog(TripsPage.BookingCard booking) {
         booking.cancelBooking();
         var dialog = trips.cancellationDialog();
         dialog.root().shouldHave(text("Cancel booking?"), text("500.00"), text("No real money was charged"));
@@ -186,9 +210,6 @@ public class ReservationBrowserSmokeIT extends BrowserScenario {
         booking.root().shouldHave(text("Confirmed"));
         booking.cancelBooking();
         dialog.confirmCancellation();
-        booking.root().shouldHave(text("Cancelled"));
-        trips.body().shouldNotHave(text(address));
-        booking.showAddressButton().shouldNot(exist);
-        booking.hideAddressButton().shouldNot(exist);
     }
+
 }
