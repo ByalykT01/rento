@@ -594,7 +594,7 @@ export interface paths {
         };
         /**
          * Subscribe to change notifications as a conversation participant
-         * @description A messages-changed event is a hint to read messages after the last received sequence. It carries no message content. Fetch missed history on every connection or reconnection. Heartbeat comments keep an idle stream active.
+         * @description A messages-changed event is a hint to read messages after the last received sequence. It carries no message content. Fetch missed history on every connection or reconnection. Heartbeat comments keep an idle stream active. Logout or session expiry closes all streams for that session. Reconnecting with an invalid session returns 401.
          */
         get: operations["subscribeToConversation"];
         put?: never;
