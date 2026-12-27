@@ -11,8 +11,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile({"local-renter", "private-staging"})
 class PaymentNotifications {
     private final JdbcClient jdbc;
+    private final PaymentWorkRepository operations;
 
-    PaymentNotifications(JdbcClient jdbc) {
+    PaymentNotifications(JdbcClient jdbc, PaymentWorkRepository operations) {
+        this.operations = operations;
         this.jdbc = jdbc;
     }
 
@@ -57,7 +59,7 @@ class PaymentNotifications {
                 """).params(notice.provider(), notice.account(), notice.intentId(), notice.bookingId(),
                         PaymentWork.RETRY_WINDOW_ELAPSED, PaymentWork.RETRY_LIMIT).update();
         if (notice.captureHint() && notice.bookingId() != null) {
-            PaymentWork.enqueueLateCapture(jdbc, notice.bookingId());
+            operations.enqueueLateCapture(notice.bookingId());
         }
     }
     @Transactional
