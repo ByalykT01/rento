@@ -48,28 +48,58 @@ public class StagingAccountsPostgisTest extends AbstractTransactionalTestNGSprin
     }
 
     @Test(groups = {"integration", "regression"})
-    public void stagingAccountsCanOnlyAccessTheirOwnResources() throws Exception {
+    public void onlyTheListingOwnerCanReadCalendarBlocks() throws Exception {
         var alice = signIn("owner-alice", "alice-test");
         var bob = signIn("owner-bob", "bob-test");
+        UUID listing = aliceListing();
+
+        mvc.perform(get("/api/owner/listings/{id}/blocks", listing).session(alice)).andExpect(status().isOk());
+        mvc.perform(get("/api/owner/listings/{id}/blocks", listing).session(bob)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/listings/{id}", listing)).andExpect(status().isOk());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void onlyParticipantsCanReadOrSubscribeToMessages() throws Exception {
         var carol = signIn("renter-carol", "carol-test");
         var dave = signIn("renter-dave", "dave-test");
 
+        UUID conversation = carolConversation(aliceListing());
+
+        mvc.perform(get("/api/conversations/{id}/messages", conversation).session(carol)).andExpect(status().isOk());
+        mvc.perform(get("/api/conversations/{id}/messages", conversation).session(dave)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/conversations/{id}/events", conversation).session(dave)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/conversations/{id}/messages", conversation)).andExpect(status().isUnauthorized());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void anotherRenterCannotRevealOrCancelTheBooking() throws Exception {
+        var carol = signIn("renter-carol", "carol-test");
+        var dave = signIn("renter-dave", "dave-test");
+
+        UUID booking = carolBooking(aliceListing());
+
+        mvc.perform(get("/api/renter/bookings/{id}/location", booking).session(carol)).andExpect(status().isOk());
+        mvc.perform(get("/api/renter/bookings/{id}/location", booking).session(dave)).andExpect(status().isNotFound());
+        mvc.perform(put("/api/renter/bookings/{id}/cancellation", booking).session(dave).with(csrf()))
+                .andExpect(status().isNotFound());
+    }
+
+    private UUID aliceListing() {
         UUID listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
         jdbc.sql("UPDATE listings SET owner_username = 'owner-alice' WHERE id = ?").param(listing).update();
+        return listing;
+    }
+
+    private UUID carolConversation(UUID listing) {
         UUID conversation = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO conversations (id, listing_id, owner_username, renter_username)
                 VALUES (?, ?, 'owner-alice', 'renter-carol')
                 """).params(conversation, listing).update();
+        return conversation;
+    }
 
-        mvc.perform(get("/api/owner/listings/{id}/blocks", listing).session(alice)).andExpect(status().isOk());
-        mvc.perform(get("/api/owner/listings/{id}/blocks", listing).session(bob)).andExpect(status().isNotFound());
-        mvc.perform(get("/api/conversations/{id}/messages", conversation).session(carol)).andExpect(status().isOk());
-        mvc.perform(get("/api/conversations/{id}/messages", conversation).session(dave)).andExpect(status().isNotFound());
-        mvc.perform(get("/api/conversations/{id}/events", conversation).session(dave)).andExpect(status().isNotFound());
-        mvc.perform(get("/api/conversations/{id}/messages", conversation)).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/listings/{id}", listing)).andExpect(status().isOk());
-
+    private UUID carolBooking(UUID listing) {
         UUID booking = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO reservation_holds (quote_id, renter, unit_id, check_in, check_out, currency,
@@ -85,10 +115,7 @@ public class StagingAccountsPostgisTest extends AbstractTransactionalTestNGSprin
                 UPDATE listings SET private_address = 'Fictional 9, Warsaw',
                     exact_location = ST_SetSRID(ST_MakePoint(21.013, 52.249), 4326) WHERE id = ?
                 """).param(listing).update();
-        mvc.perform(get("/api/renter/bookings/{id}/location", booking).session(carol)).andExpect(status().isOk());
-        mvc.perform(get("/api/renter/bookings/{id}/location", booking).session(dave)).andExpect(status().isNotFound());
-        mvc.perform(put("/api/renter/bookings/{id}/cancellation", booking).session(dave).with(csrf()))
-                .andExpect(status().isNotFound());
+        return booking;
     }
 
     private MockHttpSession signIn(String username, String password) throws Exception {

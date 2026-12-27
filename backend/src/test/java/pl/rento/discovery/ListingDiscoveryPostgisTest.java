@@ -77,7 +77,7 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
     }
 
     @Test(groups = {"integration", "regression"})
-    public void datedSearchNeedsAPriceAndRejectsPastArrivals() throws Exception {
+    public void datedSearchExcludesUnpricedListings() throws Exception {
         UUID unpriced = ListingFixture.warsawStudio(null).insert(jdbc, "PUBLISHED");
         var today = StayAdmission.today();
 
@@ -86,6 +86,11 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
         mvc.perform(warsawSearch().param("checkIn", today.toString()).param("checkOut", today.plusDays(2).toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.listings[*].id", not(hasItem(unpriced.toString()))));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void datedSearchRejectsPastArrivals() throws Exception {
+        var today = StayAdmission.today();
         mvc.perform(warsawSearch().param("checkIn", today.minusDays(1).toString()).param("checkOut", today.plusDays(2).toString()))
                 .andExpect(status().isBadRequest());
     }
@@ -129,45 +134,18 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
     }
 
     @Test(groups = {"integration", "regression"})
-    public void denseViewportSignalsTruncationOnlyAboveTheResultLimit() throws Exception {
-        var fixture = new ListingFixture("Dense viewport studio", 21.05, 52.26, 25_000);
-        // Keep the viewport clear of the demo listings seeded before CI runs.
-        var search = get("/api/listings").param("west", "21.049").param("east", "21.051")
-                .param("south", "52.259").param("north", "52.261");
-        for (int i = 0; i < 100; i++) {
-            fixture.insert(jdbc, "PUBLISHED");
-        }
-
-        mvc.perform(search)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.listings.length()").value(100))
-                .andExpect(jsonPath("$.truncated").value(false));
-
-        fixture.insert(jdbc, "PUBLISHED");
-        mvc.perform(search)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.listings.length()").value(100))
-                .andExpect(jsonPath("$.truncated").value(true));
-    }
-
-    @Test(groups = {"integration", "regression"})
     public void datedClustersCoverEveryEligibleListingAcrossPages() throws Exception {
         var studio = new ListingFixture("Dense dated studio", 21.301, 52.22, 25_001);
-        assertThat(readSearch(denseDatedSearch()).path("total").asLong()).isZero();
+        Set<String> expected = seedDatedViewport(studio);
+        var fullPage = readSearch(denseDatedSearch());
+        assertThat(fullPage.path("listings").size()).isEqualTo(100);
+        assertThat(fullPage.path("truncated").asBoolean()).isFalse();
+        assertThat(fullPage.path("nextCursor").isNull()).isTrue();
 
-        var expected = new HashSet<String>();
-        for (int i = 0; i < 101; i++) {
-            expected.add(studio.insert(jdbc, "PUBLISHED").toString());
-        }
-        studio.insert(jdbc, "DRAFT");
-        new ListingFixture("No rate", 21.301, 52.22, null).insert(jdbc, "PUBLISHED");
-        UUID blocked = studio.insert(jdbc, "PUBLISHED");
-        jdbc.sql("""
-                INSERT INTO unit_calendar (id, unit_id, check_in, check_out)
-                VALUES (?, ?, '2035-06-10', '2035-06-12')
-                """).params(UUID.randomUUID(), blocked).update();
+        expected.add(studio.insert(jdbc, "PUBLISHED").toString());
 
         var first = readSearch(denseDatedSearch());
+        assertThat(first.path("truncated").asBoolean()).isTrue();
         assertThat(first.path("total").asLong()).isEqualTo(101);
         assertThat(first.path("features").size()).isEqualTo(1);
         assertThat(first.at("/features/0/count").asLong()).isEqualTo(101);
@@ -177,6 +155,7 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
         String cursor = first.path("nextCursor").asString();
         var last = readSearch(denseDatedSearch().param("cursor", cursor));
         assertThat(last.path("listings").size()).isEqualTo(1);
+        assertThat(last.path("truncated").asBoolean()).isFalse();
         assertThat(last.path("nextCursor").isNull()).isTrue();
         Set<String> seen = new HashSet<>();
         first.path("listings").forEach(card -> assertThat(seen.add(card.path("id").asString())).isTrue());
@@ -185,6 +164,23 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
 
         mvc.perform(denseDatedSearch().param("cursor", cursor).param("zoom", "10"))
                 .andExpect(status().isBadRequest());
+    }
+
+    private Set<String> seedDatedViewport(ListingFixture studio) throws Exception {
+        assertThat(readSearch(denseDatedSearch()).path("total").asLong()).isZero();
+
+        var expected = new HashSet<String>();
+        for (int i = 0; i < 100; i++) {
+            expected.add(studio.insert(jdbc, "PUBLISHED").toString());
+        }
+        studio.insert(jdbc, "DRAFT");
+        new ListingFixture("No rate", 21.301, 52.22, null).insert(jdbc, "PUBLISHED");
+        UUID blocked = studio.insert(jdbc, "PUBLISHED");
+        jdbc.sql("""
+                INSERT INTO unit_calendar (id, unit_id, check_in, check_out)
+                VALUES (?, ?, '2035-06-10', '2035-06-12')
+                """).params(UUID.randomUUID(), blocked).update();
+        return expected;
     }
 
     private JsonNode readSearch(MockHttpServletRequestBuilder request) throws Exception {

@@ -64,11 +64,7 @@ public class OwnerSecurityTest extends AbstractTestNGSpringContextTests {
 
     @Test(groups = {"integration", "regression"})
     public void ownerCanSignIn() throws Exception {
-        var login = mvc.perform(post("/login").with(csrf())
-                        .param("username", OWNER_USERNAME).param("password", OWNER_PASSWORD))
-                .andExpect(redirectedUrl("/owner")).andReturn();
-        var session = (MockHttpSession) login.getRequest().getSession(false);
-        assertThat(session).isNotNull();
+        var session = signIn(OWNER_USERNAME, OWNER_PASSWORD, "/owner");
 
         mvc.perform(get("/api/owner/session").session(session))
                 .andExpect(status().isOk())
@@ -77,11 +73,7 @@ public class OwnerSecurityTest extends AbstractTestNGSpringContextTests {
 
     @Test(groups = {"integration", "regression"})
     public void renterCanSignIn() throws Exception {
-        var login = mvc.perform(post("/login").with(csrf())
-                        .param("username", RENTER_USERNAME).param("password", RENTER_PASSWORD))
-                .andExpect(redirectedUrl("/")).andReturn();
-        var session = (MockHttpSession) login.getRequest().getSession(false);
-        assertThat(session).isNotNull();
+        var session = signIn(RENTER_USERNAME, RENTER_PASSWORD, "/");
 
         mvc.perform(get("/api/renter/session").session(session))
                 .andExpect(status().isOk())
@@ -97,11 +89,7 @@ public class OwnerSecurityTest extends AbstractTestNGSpringContextTests {
 
     @Test(groups = {"integration", "regression"})
     public void renterLogoutInvalidatesSession() throws Exception {
-        var login = mvc.perform(post("/login").with(csrf())
-                        .param("username", RENTER_USERNAME).param("password", RENTER_PASSWORD))
-                .andExpect(redirectedUrl("/")).andReturn();
-        var session = (MockHttpSession) login.getRequest().getSession(false);
-        assertThat(session).isNotNull();
+        var session = signIn(RENTER_USERNAME, RENTER_PASSWORD, "/");
 
         mvc.perform(post("/logout").session(session).with(csrf())).andExpect(redirectedUrl("/"));
 
@@ -126,5 +114,14 @@ public class OwnerSecurityTest extends AbstractTestNGSpringContextTests {
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(403));
+    }
+
+    private MockHttpSession signIn(String username, String password, String destination) throws Exception {
+        var login = mvc.perform(post("/login").with(csrf())
+                        .param("username", username).param("password", password))
+                .andExpect(redirectedUrl(destination)).andReturn();
+        var session = (MockHttpSession) login.getRequest().getSession(false);
+        assertThat(session).isNotNull();
+        return session;
     }
 }

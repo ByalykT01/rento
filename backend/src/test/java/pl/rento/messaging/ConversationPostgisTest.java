@@ -39,11 +39,16 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
     @Autowired EntityManager entities;
 
     @Test(groups = {"integration", "regression"})
-    public void replyAndReconnectAfterRetryReturnOneMessagePerSequence() throws Exception {
+    public void reopeningListingReturnsExistingConversation() throws Exception {
         UUID listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
         String conversation = open(listing);
         mvc.perform(put(OPEN, listing).with(user(RENTER).roles("RENTER")).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(conversation));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void messageRetriesReturnOriginalAcknowledgementAndRejectChangedText() throws Exception {
+        String conversation = openConversation();
         UUID sendId = UUID.randomUUID();
 
         String acknowledgement = mvc.perform(message(conversation, sendId, "Is parking available?")
@@ -57,13 +62,24 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
                         .with(user(RENTER).roles("RENTER")).with(csrf()))
                 .andExpect(status().isConflict());
 
-        mvc.perform(get(INBOX).with(user(OWNER).roles("OWNER")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.conversations[0].id").value(conversation))
-                .andExpect(jsonPath("$.session.csrfToken").isNotEmpty());
         mvc.perform(get(HISTORY, conversation).with(user(OWNER).roles("OWNER")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].body").value("Is parking available?"))
                 .andExpect(jsonPath("$[0].own").value(false));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void reconnectingRenterReadsOnlyTheOwnerReply() throws Exception {
+        String conversation = openConversation();
+        UUID sendId = UUID.randomUUID();
+
+        mvc.perform(message(conversation, sendId, "Is parking available?")
+                        .with(user(RENTER).roles("RENTER")).with(csrf()))
+                .andExpect(status().isOk());
+
+        mvc.perform(get(INBOX).with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.conversations[0].id").value(conversation))
+                .andExpect(jsonPath("$.session.csrfToken").isNotEmpty());
         mvc.perform(message(conversation, sendId, "Yes, on site.").with(user(OWNER).roles("OWNER")).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.sequence").value(2));
 
@@ -75,14 +91,9 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
 
     @Test(groups = {"integration", "regression"})
     public void historyPagesBackwardAndCatchesUpForward() throws Exception {
-        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        String conversation = openConversation();
         UUID id = UUID.fromString(conversation);
-        jdbc.sql("""
-                INSERT INTO conversation_messages (conversation_id, sequence, sender_username, client_message_id, body)
-                SELECT ?, sequence, ?, gen_random_uuid(), 'Message ' || sequence
-                FROM generate_series(1, 53) AS sequence
-                """).params(id, RENTER).update();
-        jdbc.sql("UPDATE conversations SET last_sequence = 53 WHERE id = ?").param(id).update();
+        seedMessages(id, 53);
 
         mvc.perform(get(HISTORY, id).param("before", "0").with(user(OWNER).roles("OWNER")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(50))
@@ -99,17 +110,20 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
         mvc.perform(get(HISTORY, id).param("after", "53").with(user(OWNER).roles("OWNER")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].sequence").value(54));
-        mvc.perform(get(HISTORY, id).param("after", "0").param("before", "0").with(user(OWNER).roles("OWNER")))
-                .andExpect(status().isBadRequest());
-        mvc.perform(get(HISTORY, id).param("before", "-1").with(user(OWNER).roles("OWNER")))
-                .andExpect(status().isBadRequest());
-        mvc.perform(get(HISTORY, id).param("before", "0").with(user("other-renter").roles("RENTER")))
-                .andExpect(status().isNotFound());
     }
 
     @Test(groups = {"integration", "regression"})
-    public void onlyParticipantsCanReadOrReplyAndWritesRequireCsrf() throws Exception {
-        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+    public void historyRejectsConflictingOrNegativeCursors() throws Exception {
+        String conversation = openConversation();
+        mvc.perform(get(HISTORY, conversation).param("after", "0").param("before", "0").with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(HISTORY, conversation).param("before", "-1").with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void nonParticipantsCannotReadOrReply() throws Exception {
+        String conversation = openConversation();
         UUID messageId = UUID.randomUUID();
 
         mvc.perform(get(INBOX)).andExpect(status().isUnauthorized());
@@ -118,18 +132,32 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
                 .andExpect(status().isOk()).andExpect(jsonPath("$.conversations").isEmpty());
         mvc.perform(get(HISTORY, conversation).with(user("other-renter").roles("RENTER")))
                 .andExpect(status().isNotFound());
+        mvc.perform(get(HISTORY, conversation).param("before", "0").with(user("other-renter").roles("RENTER")))
+                .andExpect(status().isNotFound());
         mvc.perform(message(conversation, messageId, "Hello").with(user("other-owner").roles("OWNER")).with(csrf()))
                 .andExpect(status().isNotFound());
-        mvc.perform(message(conversation, messageId, "Hello").with(user(RENTER).roles("RENTER")))
-                .andExpect(status().isForbidden());
 
         mvc.perform(get(HISTORY, conversation).with(user(OWNER).roles("OWNER")))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
     }
 
     @Test(groups = {"integration", "regression"})
+    public void sendingRequiresCsrf() throws Exception {
+        String conversation = openConversation();
+        UUID messageId = UUID.randomUUID();
+
+        mvc.perform(message(conversation, messageId, "Hello").with(user(RENTER).roles("RENTER")))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get(HISTORY, conversation).with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
+        mvc.perform(message(conversation, messageId, "Hello").with(user(RENTER).roles("RENTER")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sequence").value(1));
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void onlyParticipantsCanSubscribeToConversationEvents() throws Exception {
-        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        String conversation = openConversation();
         String events = "/api/conversations/{id}/events";
 
         mvc.perform(get(events, conversation).accept(TEXT_EVENT_STREAM))
@@ -169,7 +197,7 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
 
     @Test(groups = {"integration", "regression"})
     public void messageLengthUsesUnicodeCodePointsAndRejectsOversizeWithoutConsumingSequence() throws Exception {
-        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        String conversation = openConversation();
         String symbol = Character.toString(0x1F3E0);
         String maximum = symbol.repeat(2000);
         UUID messageId = UUID.randomUUID();
@@ -187,7 +215,7 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
 
     @Test(groups = {"integration", "regression"})
     public void readPositionIsPrivateMonotonicAndIndependentOfSending() throws Exception {
-        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        String conversation = openConversation();
         UUID firstSend = UUID.randomUUID();
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(message(conversation, firstSend, "First").with(user(RENTER).roles("RENTER")).with(csrf()))
@@ -198,13 +226,10 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
 
         mvc.perform(message(conversation, UUID.randomUUID(), "Second").with(user(RENTER).roles("RENTER")).with(csrf()))
                 .andExpect(status().isOk());
-        mvc.perform(read(conversation, 1).with(user(OWNER).roles("OWNER")).with(csrf()))
-                .andExpect(status().isNoContent());
+        ownerReadsThrough(conversation, 1);
         assertUnread(OWNER, "OWNER", true, 1);
-        mvc.perform(read(conversation, 2).with(user(OWNER).roles("OWNER")).with(csrf()))
-                .andExpect(status().isNoContent());
-        mvc.perform(read(conversation, 1).with(user(OWNER).roles("OWNER")).with(csrf()))
-                .andExpect(status().isNoContent());
+        ownerReadsThrough(conversation, 2);
+        ownerReadsThrough(conversation, 1);
         assertUnread(OWNER, "OWNER", false, 2);
 
         mvc.perform(message(conversation, UUID.randomUUID(), "Reply").with(user(OWNER).roles("OWNER")).with(csrf()))
@@ -215,7 +240,7 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
 
     @Test(groups = {"integration", "regression"})
     public void readPositionRequiresAuthorizationAndAValidSequence() throws Exception {
-        String conversation = open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
+        String conversation = openConversation();
         mvc.perform(read(conversation, 0).with(csrf())).andExpect(status().isUnauthorized());
         mvc.perform(read(conversation, 0).with(user(OWNER).roles("OWNER"))).andExpect(status().isForbidden());
         mvc.perform(read(conversation, 0).with(user("other").roles("RENTER")).with(csrf()))
@@ -224,6 +249,20 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
             mvc.perform(read(conversation, invalid).with(user(OWNER).roles("OWNER")).with(csrf()))
                     .andExpect(status().isBadRequest());
         }
+    }
+
+    private void seedMessages(UUID id, int count) {
+        jdbc.sql("""
+                INSERT INTO conversation_messages (conversation_id, sequence, sender_username, client_message_id, body)
+                SELECT ?, sequence, ?, gen_random_uuid(), 'Message ' || sequence
+                FROM generate_series(1, ?) AS sequence
+                """).params(id, RENTER, count).update();
+        jdbc.sql("UPDATE conversations SET last_sequence = ? WHERE id = ?").params(count, id).update();
+    }
+
+    private void ownerReadsThrough(String conversation, long sequence) throws Exception {
+        mvc.perform(read(conversation, sequence).with(user(OWNER).roles("OWNER")).with(csrf()))
+                .andExpect(status().isNoContent());
     }
 
     private void assertUnread(String username, String role, boolean unread, long readThrough) throws Exception {
@@ -235,6 +274,10 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
     private MockHttpServletRequestBuilder read(String conversation, long sequence) {
         return put("/api/conversations/{id}/read", conversation).contentType(APPLICATION_JSON)
                 .content(JsonMapper.shared().createObjectNode().put("throughSequence", sequence).toString());
+    }
+
+    private String openConversation() throws Exception {
+        return open(ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED"));
     }
 
     private String open(UUID listing) throws Exception {

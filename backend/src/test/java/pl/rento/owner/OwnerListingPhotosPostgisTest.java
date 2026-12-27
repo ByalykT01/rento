@@ -51,7 +51,7 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
     @Autowired EntityManager entities;
 
     @Test(groups = {"integration", "regression"})
-    public void photoIsPrivateUntilPublishedAndRemovalSurvivesAReplay() throws Exception {
+    public void previewAppliesOrientationAndStripsLocationMetadata() throws Exception {
         UUID listing = createListing();
         UUID photo = UUID.randomUUID();
         byte[] source = orientedJpeg();
@@ -60,18 +60,6 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
         assertThat(gps.getGeoLocation()).isNotNull();
         upload(listing, photo, source, OWNER).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.width").value(12)).andExpect(jsonPath("$.height").value(24));
-        upload(listing, photo, source, OWNER).andExpect(status().isOk());
-        upload(listing, photo, png(), OWNER).andExpect(status().isConflict());
-
-        mvc.perform(get(OWNER_PHOTOS, listing).with(user(OTHER).roles("OWNER"))).andExpect(status().isNotFound());
-        mvc.perform(get(OWNER_PHOTOS, listing).with(user(OWNER).roles("OWNER")))
-                .andExpect(jsonPath("$.length()").value(1));
-        mvc.perform(get(PREVIEW, listing, photo).with(user(OTHER).roles("OWNER"))).andExpect(status().isNotFound());
-        mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OTHER).roles("OWNER")).with(csrf()))
-                .andExpect(status().isNotFound());
-        mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OWNER).roles("OWNER")))
-                .andExpect(status().isForbidden());
-        mvc.perform(get(PUBLIC_PHOTO, listing, photo)).andExpect(status().isNotFound());
 
         byte[] processed = mvc.perform(get(PREVIEW, listing, photo).with(user(OWNER).roles("OWNER")))
                 .andExpect(status().isOk()).andExpect(content().contentType(IMAGE_JPEG))
@@ -81,7 +69,58 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
         var image = ImageIO.read(new ByteArrayInputStream(processed));
         assertThat(new Color(image.getRGB(6, 4)).getRed()).isGreaterThan(200);
         assertThat(new Color(image.getRGB(6, 20)).getBlue()).isGreaterThan(200);
+    }
 
+    @Test(groups = {"integration", "regression"})
+    public void replayedUploadRequiresIdenticalContent() throws Exception {
+        UUID listing = createListing();
+        UUID photo = UUID.randomUUID();
+        byte[] source = orientedJpeg();
+        upload(listing, photo, source, OWNER).andExpect(status().isCreated());
+
+        upload(listing, photo, source, OWNER).andExpect(status().isOk());
+        upload(listing, photo, png(), OWNER).andExpect(status().isConflict());
+        mvc.perform(get(OWNER_PHOTOS, listing).with(user(OWNER).roles("OWNER")))
+                .andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void otherOwnersCannotAccessOrDeleteDraftPhotos() throws Exception {
+        UUID listing = createListing();
+        UUID photo = UUID.randomUUID();
+        upload(listing, photo, png(), OWNER).andExpect(status().isCreated());
+
+        mvc.perform(get(OWNER_PHOTOS, listing).with(user(OTHER).roles("OWNER"))).andExpect(status().isNotFound());
+        mvc.perform(get(PREVIEW, listing, photo).with(user(OTHER).roles("OWNER"))).andExpect(status().isNotFound());
+        mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OTHER).roles("OWNER")).with(csrf()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(OWNER_PHOTOS, listing).with(user(OWNER).roles("OWNER")))
+                .andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void deletingADraftPhotoRequiresCsrf() throws Exception {
+        UUID listing = createListing();
+        UUID photo = UUID.randomUUID();
+        upload(listing, photo, png(), OWNER).andExpect(status().isCreated());
+
+        mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OWNER).roles("OWNER")).with(csrf()))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void onlyPublishedPhotosArePublicAndReadOnly() throws Exception {
+        UUID listing = createListing();
+        UUID photo = UUID.randomUUID();
+        upload(listing, photo, png(), OWNER).andExpect(status().isCreated());
+
+        mvc.perform(get(PUBLIC_PHOTO, listing, photo)).andExpect(status().isNotFound());
+        byte[] processed = mvc.perform(get(PREVIEW, listing, photo).with(user(OWNER).roles("OWNER")))
+                .andExpect(status().isOk()).andExpect(content().contentType(IMAGE_JPEG))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse().getContentAsByteArray();
         publish(listing, true);
         mvc.perform(get("/api/listings/{id}", listing)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.photos[0].id").value(photo.toString()));
@@ -95,6 +134,17 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
 
         publish(listing, false);
         mvc.perform(get(PUBLIC_PHOTO, listing, photo)).andExpect(status().isNotFound());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void removedPhotoCannotBeRestoredByReplayingUpload() throws Exception {
+        UUID listing = createListing();
+        UUID photo = UUID.randomUUID();
+        byte[] source = orientedJpeg();
+        upload(listing, photo, source, OWNER).andExpect(status().isCreated());
+        publish(listing, true);
+        publish(listing, false);
+
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OWNER).roles("OWNER")).with(csrf()))
                     .andExpect(status().isNoContent());
@@ -106,7 +156,7 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
     }
 
     @Test(groups = {"integration", "regression"})
-    public void uploadLimitsAndOwnershipAreEnforced() throws Exception {
+    public void invalidOrUnauthorizedUploadsAreRejected() throws Exception {
         UUID listing = createListing();
         byte[] source = png();
         upload(listing, UUID.randomUUID(), source, OTHER).andExpect(status().isNotFound());
@@ -114,6 +164,12 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
                 .andExpect(status().isUnsupportedMediaType());
         upload(listing, UUID.randomUUID(), new byte[8 * 1024 * 1024 + 1], OWNER)
                 .andExpect(status().is(413));
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void replaysAndRemovalRespectThePhotoLimit() throws Exception {
+        UUID listing = createListing();
+        byte[] source = png();
         UUID first = UUID.randomUUID();
         upload(listing, first, source, OWNER).andExpect(status().isCreated());
         for (int count = 1; count < 12; count++) {
