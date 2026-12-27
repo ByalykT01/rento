@@ -1,7 +1,7 @@
 ---- MODULE PaymentCheckout ----
 EXTENDS Naturals, TLC
 
-CONSTANTS ClearVoidLink, FixVoidLink, FixNotificationRace, RecoverAtLimit
+CONSTANTS ClearVoidLink, RecheckNotification, RecoverAtLimit
 
 (* A single held stay and one competing renter for the same dates.
    Each branch of Run represents an atomic local transaction or provider action.
@@ -25,7 +25,7 @@ variables
 define
     Eligible == booking = "HELD" /\ inventory = "renter" /\ published /\ ~expired
     CheckoutVisible == checkoutLink /\ Eligible /\ ~review /\ ~limitReview
-                       /\ (~FixVoidLink \/ operation # "VOID")
+                       /\ operation # "VOID"
     TypeOK ==
         /\ booking \in {"HELD", "CAPTURE_PENDING", "CONFIRMED", "PAYMENT_FAILED"}
         /\ inventory \in {"none", "renter", "competitor"}
@@ -99,7 +99,7 @@ Run:
         or
             await operation = "CREATE" /\ lookupMissed /\ retryWindowElapsed /\ ~review /\ ~limitReview;
             lookupMissed := FALSE;
-            if ~FixNotificationRace \/ ~notified then
+            if ~RecheckNotification \/ ~notified then
                 review := TRUE;
             end if;
         or

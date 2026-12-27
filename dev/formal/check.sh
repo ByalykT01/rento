@@ -40,10 +40,6 @@ done
 expect_counterexample() {
     local model=$1 setting=$2 invariant=$3 status=0
     sed "s/$setting = TRUE/$setting = FALSE/" "$model.cfg" > "$setting.cfg"
-    if [[ "$setting" == FixVoidLink ]]; then
-        # The historical implementation lacked both the storage and API guards.
-        sed -i 's/ClearVoidLink = TRUE/ClearVoidLink = FALSE/;/VoidErasesLink/d' "$setting.cfg"
-    fi
     run_tlc "$model" "$setting" > "$setting.log" 2>&1 || status=$?
     if [[ "$status" != 12 ]] || ! grep -Fq "Invariant $invariant is violated." "$setting.log"; then
         cat "$setting.log" >&2
@@ -57,8 +53,7 @@ expect_counterexample() {
 }
 
 expect_counterexample PaymentCheckout ClearVoidLink VoidErasesLink
-expect_counterexample PaymentCheckout FixVoidLink NoCheckoutDuringVoid
-expect_counterexample PaymentCheckout FixNotificationRace NotificationRetained
+expect_counterexample PaymentCheckout RecheckNotification NotificationRetained
 expect_counterexample PaymentCheckout RecoverAtLimit CreationResumable
 expect_counterexample ReservationCalendar RecheckPrice CurrentQuote
 expect_counterexample ReservationCalendar ProtectAccepted Protected
@@ -90,6 +85,6 @@ echo "Refunds detected the expected violation of Resolved"
 expect_counterexample ExceptionalCapture RequireEvidence VerifiedDebt
 expect_counterexample ExceptionalCapture DurableRefund AtomicDebt
 expect_counterexample ExceptionalCapture ProtectReplacement ReplacementProtected
-expect_counterexample ExceptionalCaptureRecovery PromoteLegacyEvent ReplayQueues
+expect_counterexample ExceptionalCaptureRecovery RecordCaptureHintOnReplay ReplayQueues
 expect_counterexample ExceptionalCaptureRecovery RecoverUnknownOrder OperatorQueues
 expect_counterexample ExceptionalCaptureRecovery RecheckReference UnambiguousRecovery

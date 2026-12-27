@@ -1,9 +1,9 @@
 ---- MODULE ExceptionalCaptureRecovery ----
-CONSTANTS PromoteLegacyEvent, RecoverUnknownOrder, RecheckReference
+CONSTANTS RecordCaptureHintOnReplay, RecoverUnknownOrder, RecheckReference
 VARIABLES storedOrder, references, hint, phase, replayed, operatorRequested, retrieved, verified
 vars == <<storedOrder, references, hint, phase, replayed, operatorRequested, retrieved, verified>>
 
-\* Begin with either a failed booking containing a pre-upgrade event,
+\* Begin with either a failed booking containing an event missing its capture hint,
 \* or a reviewed creation whose response was lost.
 Init == /\ references = {"original"}
     /\ \/ /\ storedOrder = TRUE /\ hint = FALSE /\ phase = "idle"
@@ -13,8 +13,8 @@ Init == /\ references = {"original"}
 
 Replay == /\ phase = "idle" /\ ~replayed
     /\ replayed' = TRUE
-    /\ hint' = PromoteLegacyEvent
-    /\ phase' = (IF PromoteLegacyEvent THEN "queued" ELSE phase)
+    /\ hint' = RecordCaptureHintOnReplay
+    /\ phase' = (IF RecordCaptureHintOnReplay THEN "queued" ELSE phase)
     /\ UNCHANGED <<storedOrder, references, operatorRequested, retrieved, verified>>
 
 Operator == /\ phase = "reviewed" /\ ~operatorRequested
