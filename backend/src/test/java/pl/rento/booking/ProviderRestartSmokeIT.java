@@ -50,144 +50,187 @@ public class ProviderRestartSmokeIT {
         try (var environment = RestartEnvironment.create("provider_restart_");
              var provider = new FakePaymentServer()) {
             var jdbc = environment.jdbc();
-            UUID booking;
-            String competing;
-            UUID listing;
-            String from = StayAdmission.today().plusDays(7).toString();
-            String until = StayAdmission.today().plusDays(9).toString();
-            Map<String, String> dates = Map.of("checkIn", from, "checkOut", until);
-
+            Stay stay;
             try (var app = environment.start(provider.url(), "before")) {
-                listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
-                jdbc.sql("""
-                        UPDATE listings SET private_address = 'Fictional 9, Warsaw',
-                            exact_location = ST_SetSRID(ST_MakePoint(21.013, 52.249), 4326) WHERE id = ?
-                        """).param(listing).update();
-                booking = UUID.fromString(quote(app.url(), listing, dates));
-                competing = quote(app.url(), listing, dates);
-                var renter = signIn(app.url(), RENTER, "renter");
-                renter.request().put("/api/renter/holds/{id}", booking).then().statusCode(200);
-                var browser = browser(app.url());
-                var trips = new TripsPage(browser);
-                try {
-                    signIn(browser);
-                    trips.startCheckout();
-                    await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
-                    trips.continueToPaymentLink().shouldBe(com.codeborne.selenide.Condition.visible);
-                    browser.refresh();
-                    trips.continueToPayment();
-                    new ProviderCheckoutPage(browser).content().shouldHave(text("Test provider checkout"));
-                    // Previously created provider orders may still return to the home page.
-                    browser.open("/");
-                    trips.heading().shouldHave(exactText("Trips"));
-                    assertThat(browser.getWebDriver().getCurrentUrl()).contains("hold=" + booking);
-                    trips.continueToPaymentLink().shouldBe(com.codeborne.selenide.Condition.visible);
-                    provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.AUTHORIZED);
-                    assertThat(provider.awaitCapture()).isTrue();
-                    trips.booking("Warsaw test studio").root()
-                            .shouldHave(text("Payment pending"));
-                    assertContract(renter.request().get(ATTEMPT, booking), "CAPTURE_PENDING");
-                    assertThat(provider.ledger.captureCount()).isEqualTo(1);
-                    app.kill();
-                } finally {
-                    browser.close();
-                }
+                stay = holdStayWithCompetingQuote(app, jdbc);
+                interruptCaptureAfterBrowserReturn(app, provider, stay.booking());
             }
 
             provider.releaseCaptureResponse();
             provider.pauseReads();
-            jdbc.sql("UPDATE reservation_holds SET expires_at = clock_timestamp() - interval '1 minute' WHERE quote_id = ?")
-                    .param(booking).update();
-            jdbc.sql("""
-                    UPDATE payment_operations SET lease_until = clock_timestamp(), next_run_at = clock_timestamp()
-                    WHERE booking_id = ? AND kind = 'CAPTURE'
-                    """).param(booking).update();
-
+            expireCaptureLeaseAndHold(jdbc, stay.booking());
             try (var app = environment.start(provider.url(), "after")) {
-                var browser = browser(app.url());
-                var trips = new TripsPage(browser);
-                try {
-                    signIn(browser);
-                    var card = trips.booking("Warsaw test studio");
-                    card.root().shouldHave(text("Payment pending"));
-                    browser.open("/trips?hold=" + booking + "&status=SUCCESS");
-                    card.root().shouldHave(text("Payment pending"));
-                    card.showAddressButton().shouldNot(com.codeborne.selenide.Condition.exist);
-                    var other = signIn(app.url(), OTHER, "renter");
-                    other.request().put("/api/renter/holds/{id}", competing).then().statusCode(409);
-                    other.request().get(ATTEMPT, booking).then().statusCode(404);
-                    var owner = signIn(app.url(), OWNER, "owner");
-                    owner.request().contentType(JSON).body(dates)
-                            .post("/api/owner/listings/{id}/blocks", listing).then().statusCode(409);
-                    var renter = signIn(app.url(), RENTER, "renter");
-                    renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
+                recoverCaptureAndInterruptRefund(app, provider, jdbc, stay);
+            }
 
-                    provider.resumeReads();
-                    card.root().shouldHave(text("Confirmed"));
-                    card.showAddress();
-                    card.root().shouldHave(text("Fictional 9, Warsaw"));
-                    other.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
-                    assertContract(renter.request().get(ATTEMPT, booking), "CAPTURED");
-                    assertThat(owner.request().get("/api/owner/listings/{id}/bookings", listing)
-                            .then().statusCode(200).extract().jsonPath().getList("$")).hasSize(1);
-                    assertThat(provider.ledger.captureCount()).isEqualTo(1);
-                    assertThat(jdbc.sql("SELECT hold_id FROM unit_calendar WHERE unit_id = ?")
-                            .param(listing).query(UUID.class).list()).containsExactly(booking);
-                    String firstTab = browser.getWebDriver().getWindowHandle();
-                    browser.getWebDriver().switchTo().newWindow(WindowType.TAB);
-                    browser.open("/trips");
-                    card.root().shouldHave(text("Confirmed"));
-                    var cancellation = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
-                    assertBookingContract(cancellation);
-                    var cancelled = cancellation.jsonPath();
-                    assertThat(cancelled.getString("refund.status")).isEqualTo("PENDING");
-                    assertThat(cancelled.getLong("refund.totalGrosz")).isEqualTo(50_000);
-                    assertThat(provider.awaitRefund()).isTrue();
-                    browser.refresh();
-                    card.root().shouldHave(text("Refund"), text("Pending"));
-                    browser.getWebDriver().close();
-                    browser.getWebDriver().switchTo().window(firstTab);
-                    trips.refreshTrips();
-                    card.root().shouldHave(text("Refund"), text("Pending"));
-                    card.root().shouldNotHave(text("Fictional 9, Warsaw"));
-                    card.showAddressButton().shouldNot(com.codeborne.selenide.Condition.exist);
-                    other.request().put("/api/renter/holds/{id}", competing).then().statusCode(200);
-                    renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
-                    app.kill();
-                } finally {
-                    browser.close();
-                }
-            }
             provider.releaseRefundResponse();
-            jdbc.sql("""
-                    UPDATE payment_refunds SET lease_until = clock_timestamp(), next_run_at = clock_timestamp(),
-                        reconciliation_started_at = clock_timestamp() - interval '2 days' WHERE booking_id = ?
-                    """)
-                    .param(booking).update();
+            expireRefundReviewDeadline(jdbc, stay.booking());
             try (var app = environment.start(provider.url(), "refund-after")) {
-                var browser = browser(app.url());
-                var trips = new TripsPage(browser);
-                try {
-                    signIn(browser);
-                    var card = trips.booking("Warsaw test studio");
-                    card.root().shouldHave(text("Cancelled"), text("Under review"));
-                    assertThat(RefundReviewFixture.resume(jdbc, booking, "retrieve")).isOne();
-                    await().atMost(WAIT).until(() -> "REFUNDED".equals(jdbc.sql(
-                            "SELECT status FROM payment_refunds WHERE booking_id = ?").param(booking).query(String.class).single()));
-                    trips.refreshTrips();
-                    card.root().shouldHave(text("Cancelled"), text("Refunded"));
-                    var renter = signIn(app.url(), RENTER, "renter");
-                    var replayResponse = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
-                    assertBookingContract(replayResponse);
-                    var replay = replayResponse.jsonPath();
-                    assertThat(replay.getString("refund.status")).isEqualTo("REFUNDED");
-                    assertThat(provider.refundCount()).isOne();
-                    assertThat(jdbc.sql("SELECT hold_id FROM unit_calendar WHERE unit_id = ?")
-                            .param(listing).query(UUID.class).list()).containsExactly(UUID.fromString(competing));
-                } finally {
-                    browser.close();
-                }
+                verifyReviewedRefund(app, provider, jdbc, stay);
             }
+        }
+    }
+
+    private record Stay(UUID listing, UUID booking, String competing, Map<String, String> dates) {}
+
+    private Stay holdStayWithCompetingQuote(App app, JdbcClient jdbc) {
+        String from = StayAdmission.today().plusDays(7).toString();
+        String until = StayAdmission.today().plusDays(9).toString();
+        Map<String, String> dates = Map.of("checkIn", from, "checkOut", until);
+        UUID listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
+        jdbc.sql("""
+                UPDATE listings SET private_address = 'Fictional 9, Warsaw',
+                    exact_location = ST_SetSRID(ST_MakePoint(21.013, 52.249), 4326) WHERE id = ?
+                """).param(listing).update();
+        UUID booking = UUID.fromString(quote(app.url(), listing, dates));
+        String competing = quote(app.url(), listing, dates);
+        var renter = signIn(app.url(), RENTER, "/api/renter/session");
+        renter.request().put("/api/renter/holds/{id}", booking).then().statusCode(200);
+        return new Stay(listing, booking, competing, dates);
+    }
+
+    private void interruptCaptureAfterBrowserReturn(App app, FakePaymentServer provider, UUID booking) throws Exception {
+        var renter = signIn(app.url(), RENTER, "/api/renter/session");
+        var browser = browser(app.url());
+        var trips = new TripsPage(browser);
+        try {
+            signIn(browser);
+            trips.startCheckout();
+            await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
+            trips.continueToPaymentLink().shouldBe(com.codeborne.selenide.Condition.visible);
+            browser.refresh();
+            trips.continueToPayment();
+            new ProviderCheckoutPage(browser).content().shouldHave(text("Test provider checkout"));
+            browser.open("/");
+            trips.heading().shouldHave(exactText("Trips"));
+            assertThat(browser.getWebDriver().getCurrentUrl()).contains("hold=" + booking);
+            trips.continueToPaymentLink().shouldBe(com.codeborne.selenide.Condition.visible);
+            provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.AUTHORIZED);
+            assertThat(provider.awaitCapture()).isTrue();
+            trips.booking("Warsaw test studio").root()
+                    .shouldHave(text("Payment pending"));
+            assertContract(renter.request().get(ATTEMPT, booking), "CAPTURE_PENDING");
+            assertThat(provider.ledger.captureCount()).isEqualTo(1);
+            app.kill();
+        } finally {
+            browser.close();
+        }
+    }
+
+    private void expireCaptureLeaseAndHold(JdbcClient jdbc, UUID booking) {
+        jdbc.sql("UPDATE reservation_holds SET expires_at = clock_timestamp() - interval '1 minute' WHERE quote_id = ?")
+                .param(booking).update();
+        jdbc.sql("""
+                UPDATE payment_operations SET lease_until = clock_timestamp(), next_run_at = clock_timestamp()
+                WHERE booking_id = ? AND kind = 'CAPTURE'
+                """).param(booking).update();
+    }
+
+    private void recoverCaptureAndInterruptRefund(App app, FakePaymentServer provider, JdbcClient jdbc, Stay stay) throws Exception {
+        UUID booking = stay.booking();
+        var browser = browser(app.url());
+        var trips = new TripsPage(browser);
+        try {
+            signIn(browser);
+            var card = trips.booking("Warsaw test studio");
+            card.root().shouldHave(text("Payment pending"));
+            browser.open("/trips?hold=" + booking + "&status=SUCCESS");
+            card.root().shouldHave(text("Payment pending"));
+            card.showAddressButton().shouldNot(com.codeborne.selenide.Condition.exist);
+            var other = signIn(app.url(), OTHER, "/api/renter/session");
+            var owner = signIn(app.url(), OWNER, "/api/owner/session");
+            var renter = signIn(app.url(), RENTER, "/api/renter/session");
+            assertPendingInventory(stay, other, owner, renter);
+
+            provider.resumeReads();
+            assertRecoveredBooking(stay, jdbc, card, other, owner, renter);
+            assertThat(provider.ledger.captureCount()).isOne();
+
+            cancelAcrossTabs(browser, trips, card, renter, booking, provider);
+            other.request().put("/api/renter/holds/{id}", stay.competing()).then().statusCode(200);
+            renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
+            app.kill();
+        } finally {
+            browser.close();
+        }
+    }
+
+    private void assertPendingInventory(Stay stay, Session other, Session owner, Session renter) {
+        other.request().put("/api/renter/holds/{id}", stay.competing()).then().statusCode(409);
+        other.request().get(ATTEMPT, stay.booking()).then().statusCode(404);
+        owner.request().contentType(JSON).body(stay.dates())
+                .post("/api/owner/listings/{id}/blocks", stay.listing()).then().statusCode(409);
+        renter.request().get("/api/renter/bookings/{id}/location", stay.booking()).then().statusCode(404);
+    }
+
+    private void assertRecoveredBooking(Stay stay, JdbcClient jdbc, TripsPage.BookingCard card,
+                                        Session other, Session owner, Session renter) {
+        UUID booking = stay.booking();
+        UUID listing = stay.listing();
+        card.root().shouldHave(text("Confirmed"));
+        card.showAddress();
+        card.root().shouldHave(text("Fictional 9, Warsaw"));
+        other.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
+        assertContract(renter.request().get(ATTEMPT, booking), "CAPTURED");
+        assertThat(owner.request().get("/api/owner/listings/{id}/bookings", listing)
+                .then().statusCode(200).extract().jsonPath().getList("$")).hasSize(1);
+        assertThat(jdbc.sql("SELECT hold_id FROM unit_calendar WHERE unit_id = ?")
+                .param(listing).query(UUID.class).list()).containsExactly(booking);
+    }
+
+    private void cancelAcrossTabs(SelenideDriver browser, TripsPage trips, TripsPage.BookingCard card,
+                                  Session renter, UUID booking, FakePaymentServer provider) throws Exception {
+        String firstTab = browser.getWebDriver().getWindowHandle();
+        browser.getWebDriver().switchTo().newWindow(WindowType.TAB);
+        browser.open("/trips");
+        card.root().shouldHave(text("Confirmed"));
+        var cancellation = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
+        assertBookingContract(cancellation);
+        var cancelled = cancellation.jsonPath();
+        assertThat(cancelled.getString("refund.status")).isEqualTo("PENDING");
+        assertThat(cancelled.getLong("refund.totalGrosz")).isEqualTo(50_000);
+        assertThat(provider.awaitRefund()).isTrue();
+        browser.refresh();
+        card.root().shouldHave(text("Refund"), text("Pending"));
+        browser.getWebDriver().close();
+        browser.getWebDriver().switchTo().window(firstTab);
+        trips.refreshTrips();
+        card.root().shouldHave(text("Refund"), text("Pending"));
+        card.root().shouldNotHave(text("Fictional 9, Warsaw"));
+        card.showAddressButton().shouldNot(com.codeborne.selenide.Condition.exist);
+    }
+
+    private void expireRefundReviewDeadline(JdbcClient jdbc, UUID booking) {
+        jdbc.sql("""
+                UPDATE payment_refunds SET lease_until = clock_timestamp(), next_run_at = clock_timestamp(),
+                    reconciliation_started_at = clock_timestamp() - interval '2 days' WHERE booking_id = ?
+                """)
+                .param(booking).update();
+    }
+
+    private void verifyReviewedRefund(App app, FakePaymentServer provider, JdbcClient jdbc, Stay stay) throws Exception {
+        UUID booking = stay.booking();
+        var browser = browser(app.url());
+        var trips = new TripsPage(browser);
+        try {
+            signIn(browser);
+            var card = trips.booking("Warsaw test studio");
+            card.root().shouldHave(text("Cancelled"), text("Under review"));
+            assertThat(RefundReviewFixture.resume(jdbc, booking, "retrieve")).isOne();
+            await().atMost(WAIT).until(() -> "REFUNDED".equals(jdbc.sql(
+                    "SELECT status FROM payment_refunds WHERE booking_id = ?").param(booking).query(String.class).single()));
+            trips.refreshTrips();
+            card.root().shouldHave(text("Cancelled"), text("Refunded"));
+            var renter = signIn(app.url(), RENTER, "/api/renter/session");
+            var replayResponse = renter.request().put("/api/renter/bookings/{id}/cancellation", booking);
+            assertBookingContract(replayResponse);
+            var replay = replayResponse.jsonPath();
+            assertThat(replay.getString("refund.status")).isEqualTo("REFUNDED");
+            assertThat(provider.refundCount()).isOne();
+            assertThat(jdbc.sql("SELECT hold_id FROM unit_calendar WHERE unit_id = ?")
+                    .param(stay.listing()).query(UUID.class).list()).containsExactly(UUID.fromString(stay.competing()));
+        } finally {
+            browser.close();
         }
     }
 
@@ -202,32 +245,9 @@ public class ProviderRestartSmokeIT {
                 var dates = Map.of("checkIn", StayAdmission.today().plusDays(7).toString(),
                         "checkOut", StayAdmission.today().plusDays(9).toString());
                 booking = UUID.fromString(quote(app.url(), listing, dates));
-                var renter = signIn(app.url(), RENTER, "renter");
+                var renter = signIn(app.url(), RENTER, "/api/renter/session");
                 renter.request().put("/api/renter/holds/{id}", booking).then().statusCode(200);
-                var browser = browser(app.url());
-                var trips = new TripsPage(browser);
-                try {
-                    provider.pauseReads();
-                    signIn(browser);
-                    trips.startCheckout();
-                    await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
-                    trips.continueToPaymentLink().shouldBe(com.codeborne.selenide.Condition.visible);
-                    jdbc.sql("UPDATE reservation_holds SET expires_at = clock_timestamp() - interval '1 minute' WHERE quote_id = ?")
-                            .param(booking).update();
-                    browser.open("/trips?hold=" + booking);
-                    trips.content().shouldHave(text("Awaiting authorization"));
-                    trips.continueToPaymentLink().shouldNot(com.codeborne.selenide.Condition.exist);
-                    provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.CAPTURED);
-                    provider.resumeReads();
-                    assertThat(provider.awaitRefund()).isTrue();
-                    trips.booking("Warsaw test studio").root()
-                            .shouldHave(text("Booking could not be fulfilled"), text("Refund"), text("Pending"));
-                    renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
-                    assertThat(provider.ledger.captureCount()).isZero();
-                    app.kill();
-                } finally {
-                    browser.close();
-                }
+                interruptRefundAfterExpiry(app, provider, jdbc, booking, renter);
             }
             provider.releaseRefundResponse();
             jdbc.sql("UPDATE payment_refunds SET lease_until = clock_timestamp(), next_run_at = clock_timestamp() WHERE booking_id = ?")
@@ -245,6 +265,34 @@ public class ProviderRestartSmokeIT {
                     browser.close();
                 }
             }
+        }
+    }
+
+    private void interruptRefundAfterExpiry(App app, FakePaymentServer provider, JdbcClient jdbc,
+                                            UUID booking, Session renter) throws Exception {
+        var browser = browser(app.url());
+        var trips = new TripsPage(browser);
+        try {
+            provider.pauseReads();
+            signIn(browser);
+            trips.startCheckout();
+            await().atMost(WAIT).until(() -> provider.ledger.intentId(booking) != null);
+            trips.continueToPaymentLink().shouldBe(com.codeborne.selenide.Condition.visible);
+            jdbc.sql("UPDATE reservation_holds SET expires_at = clock_timestamp() - interval '1 minute' WHERE quote_id = ?")
+                    .param(booking).update();
+            browser.open("/trips?hold=" + booking);
+            trips.content().shouldHave(text("Awaiting authorization"));
+            trips.continueToPaymentLink().shouldNot(com.codeborne.selenide.Condition.exist);
+            provider.ledger.setState(provider.ledger.intentId(booking), PaymentProvider.State.CAPTURED);
+            provider.resumeReads();
+            assertThat(provider.awaitRefund()).isTrue();
+            trips.booking("Warsaw test studio").root()
+                    .shouldHave(text("Booking could not be fulfilled"), text("Refund"), text("Pending"));
+            renter.request().get("/api/renter/bookings/{id}/location", booking).then().statusCode(404);
+            assertThat(provider.ledger.captureCount()).isZero();
+            app.kill();
+        } finally {
+            browser.close();
         }
     }
 
@@ -297,11 +345,11 @@ public class ProviderRestartSmokeIT {
                 .then().statusCode(201).extract().path("id");
     }
 
-    private static Session signIn(String base, String user, String role) {
+    private static Session signIn(String base, String user, String endpoint) {
         var cookies = new CookieFilter();
         given().baseUri(base).filter(cookies).redirects().follow(false).csrf(base + "/login")
                 .formParam("username", user).formParam("password", PASSWORD).post("/login").then().statusCode(302);
-        var session = given().baseUri(base).filter(cookies).get("/api/" + role + "/session")
+        var session = given().baseUri(base).filter(cookies).get(endpoint)
                 .then().statusCode(200).extract().jsonPath();
         return new Session(base, cookies, session.getString("csrfHeader"), session.getString("csrfToken"));
     }
