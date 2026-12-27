@@ -193,7 +193,6 @@ final class PayuPaymentProvider implements RefundProvider {
             if (response.statusCode() == 401) {
                 synchronized (this) { tokenExpires = Instant.EPOCH; }
             }
-            // Duplicate external references remain unresolved until a verified notification or operator review.
             throw new IllegalStateException("PayU request failed with HTTP " + response.statusCode());
         } catch (IOException failure) {
             throw new IllegalStateException("PayU outcome unknown", failure);

@@ -161,7 +161,6 @@ class BookingService {
 
         if (booking.checkoutMode() == CheckoutMode.PROVIDER) createRefund(booking);
         jdbc.sql("UPDATE reservation_holds SET booking_status = 'CANCELLED' WHERE quote_id = ?").param(id).update();
-        // V15 enforces the composite foreign key for the hold's unit and dates.
         int released = jdbc.sql("DELETE FROM unit_calendar WHERE hold_id = ?").param(id).update();
         if (released != 1) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Booking inventory could not be verified");
