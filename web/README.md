@@ -73,6 +73,18 @@ A failed page can be retried with its original cursor.
 The mobile list loads MapLibre on demand. Keep map imports inside the lazy
 map module and use the shared stay date input for accessible calendar controls.
 
+## Listing and trips
+
+The listing route carries the selected dates and validated map area from discovery.
+The sign-in return is a one-time navigation hint that expires after 15 minutes.
+Keep the stay dates and area together when returning to search. The listing
+and discovery forms share the Warsaw date rules in `src/stayDates.ts`.
+
+The trips route reconciles holds and bookings by quote ID after checkout.
+The provider return selects a hold for the same renter. Read payment status
+from the server before offering another payment. Past bookings retain their
+summary. Only current and upcoming confirmed stays can reveal the address.
+
 ## Verification
 
 From `web/`, use `npm ci` and `npm run dev` with the local backend. Run
@@ -86,6 +98,8 @@ For discovery run `npm test -- src/features/discovery` and
 `BrowserDiscoverySmokeIT` against the rebuilt deployment.
 For owner changes run `npm test -- src/features/owner` and use
 `OwnerPhotosSmokeIT` for the live photo and publication flow.
+For listing and checkout changes run `npm test -- src/features/listing src/features/trips`
+and use `ReservationBrowserSmokeIT` for the live sign-in, quote and booking flows.
 
 Check a production build at 360, 390, 768 and 1440 CSS pixels. Include
 keyboard-only navigation, a long title, unbroken text and at least one failure
