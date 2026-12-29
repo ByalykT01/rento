@@ -30,7 +30,7 @@ const messagesRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { conversation?: string } => ({
     conversation: typeof search.conversation === 'string' ? search.conversation : undefined,
   }),
-  component: lazyRouteComponent(() => import('./Messages'), 'MessagesPage'),
+  component: lazyRouteComponent(() => import('./features/messaging/MessagesPage'), 'MessagesPage'),
 })
 const tripsRoute = createRoute({
   getParentRoute: () => rootRoute,

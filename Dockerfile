@@ -7,7 +7,7 @@ COPY web/index.html web/tsconfig.json web/vite.config.ts web/eslint.config.js ./
 COPY web/src/ ./src/
 COPY web/public/ ./public/
 COPY docs/rento.openapi.yaml /docs/
-RUN npm run api:check && npm run lint && npm run build
+RUN npm run api:check && npm run lint && npm test && npm run build
 
 FROM maven:3.10.2-eclipse-temurin-25-alpine AS backend-dependencies
 WORKDIR /build
