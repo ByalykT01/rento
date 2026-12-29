@@ -5,6 +5,7 @@ import com.codeborne.selenide.SelenideElement;
 import com.codeborne.selenide.ElementsCollection;
 
 import static com.codeborne.selenide.Condition.exactText;
+import static com.codeborne.selenide.Condition.text;
 
 public record MessagesPage(SelenideDriver browser) {
     public void openConversation(String conversation) {
@@ -33,6 +34,14 @@ public record MessagesPage(SelenideDriver browser) {
 
     public SelenideElement selectedConversation() {
         return browser.$("[aria-label='Conversations'] [aria-current='page']");
+    }
+
+    public SelenideElement conversation(String title) {
+        return browser.$("[aria-label='Conversations']").$$("a").findBy(text(title));
+    }
+
+    public SelenideElement allConversations() {
+        return browser.$$("a").findBy(exactText("All conversations"));
     }
 
     public SelenideElement content() {

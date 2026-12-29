@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
+import org.openqa.selenium.Dimension;
 import org.openqa.selenium.WindowType;
 import org.openqa.selenium.bidi.module.Network;
 import org.openqa.selenium.bidi.network.AddInterceptParameters;
@@ -29,6 +30,29 @@ public class MessagingBrowserSmokeIT extends BrowserScenario {
     private final AuthenticationSteps authentication = new AuthenticationSteps(browser);
     private final LogoutPage logout = new LogoutPage(browser);
     private final MessagesPage messagesPage = new MessagesPage(browser);
+
+    @Test(groups = "smoke")
+    public void mobileBackRestoresInboxAndForwardReopensTheThread() {
+        var sender = deployment.signIn(deployment.renter);
+        String title = "Mobile inbox " + UUID.randomUUID();
+        String listing = fixtures.publishedListing(title, "Fictional 11, Warsaw");
+        String conversation = fixtures.conversation(sender, listing);
+        fixtures.sendMessage(sender, conversation, "Mobile reply");
+
+        authentication.signIn(deployment.renter.username(), deployment.renter.password());
+        browser.getWebDriver().manage().window().setSize(new Dimension(390, 844));
+        browser.open("/messages");
+        var row = messagesPage.conversation(title);
+        row.shouldBe(visible).click();
+        messagesPage.history().shouldHave(text("Mobile reply"));
+        row.shouldNotBe(visible);
+        browser.back();
+        row.shouldBe(visible);
+        browser.forward();
+        messagesPage.history().shouldHave(text("Mobile reply"));
+        messagesPage.allConversations().shouldBe(visible).click();
+        row.shouldBe(visible);
+    }
 
     @Test(groups = "smoke")
     public void longConversationLoadsRecentMessagesAndCanReadOlderOnes() {
