@@ -1,6 +1,8 @@
 import { api, isAuthError, isSuccess } from './api'
 import { Alert, Anchor, Badge, Button, Divider, Group, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core'
-import { DatePickerInput } from '@mantine/dates'
+import { StayDateInput } from './StayDateInput'
+import { stayEstimateKey } from './listingQuery'
+import { invalidateRentalSearch } from './features/discovery/useRentalSearch'
 import { propertyDay } from './propertyDay'
 import { formatGrosz, formatExpiry } from './stayFormatting'
 import { useEffect, useState, type SubmitEvent } from 'react'
@@ -60,7 +62,7 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
     hold.unitId === id && (!dates || (hold.checkIn === dates.checkIn && hold.checkOut === dates.checkOut))) : []
   const hasHold = matchingHolds.length > 0
   const checkingHolds = !!session && (holds.isPending || holds.isError)
-  const estimateKey = ['listing', id, 'stay-estimate', checkIn, checkOut] as const
+  const estimateKey = [...stayEstimateKey(id), checkIn, checkOut] as const
   const estimate = useQuery({
     queryKey: estimateKey,
     gcTime: 0,
@@ -75,8 +77,8 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
   })
 
   function refreshAvailability() {
-    void client.invalidateQueries({ queryKey: ['listing', id, 'stay-estimate'] })
-    void client.invalidateQueries({ queryKey: ['listings'] })
+    void client.invalidateQueries({ queryKey: stayEstimateKey(id) })
+    void invalidateRentalSearch(client)
   }
 
   const quote = useMutation({
@@ -188,10 +190,10 @@ export function StayEstimate({ id, checkIn, checkOut }: StayEstimateProps) {
         <form onSubmit={applyDates}>
           <Stack gap="sm">
             <SimpleGrid cols={2} spacing="sm">
-              <DatePickerInput label="Check-in" placeholder="Select date" name="checkIn" minDate={propertyDay()} maxDate="9999-12-31" withAsterisk
-                disabled={busy} valueFormat="DD MMM YYYY" defaultValue={pickerDate(checkIn)} onChange={editDates} />
-              <DatePickerInput label="Checkout" placeholder="Select date" name="checkOut" maxDate="9999-12-31" withAsterisk
-                disabled={busy} valueFormat="DD MMM YYYY" defaultValue={pickerDate(checkOut)} onChange={editDates} />
+              <StayDateInput label="Check-in" name="checkIn" minDate={propertyDay()}
+                disabled={busy} defaultValue={pickerDate(checkIn)} onChange={editDates} />
+              <StayDateInput label="Checkout" name="checkOut"
+                disabled={busy} defaultValue={pickerDate(checkOut)} onChange={editDates} />
             </SimpleGrid>
             <Button type="submit" variant={hasHold || currentQuote ? 'default' : 'filled'} disabled={busy}>Estimate stay</Button>
           </Stack>

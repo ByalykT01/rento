@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { formatExpiry, formatGrosz } from './stayFormatting'
-import { useListing } from './listingQuery'
+import { invalidateListing, useListing } from './listingQuery'
+import { invalidateRentalSearch } from './features/discovery/useRentalSearch'
 import { bookingStatus, refundStatuses } from './tripStatus'
 import { isTripAuthError, retryTripRequest, TripsRequestError } from './tripRequest'
 import { BookingLocation } from './BookingLocation'
@@ -105,8 +106,8 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
       await Promise.all([
         client.invalidateQueries({ queryKey: bookingsKey }),
         client.invalidateQueries({ queryKey: ['owner-bookings'] }),
-        client.invalidateQueries({ queryKey: ['listings'] }),
-        client.invalidateQueries({ queryKey: ['listing'] }),
+        invalidateRentalSearch(client),
+        invalidateListing(client),
       ])
     },
   })

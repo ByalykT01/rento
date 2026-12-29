@@ -31,7 +31,6 @@ const conversation = (id: string) => `/api/conversations/${encodeURIComponent(id
 const messages = (id: string) => `${conversation(id)}/messages`
 
 export const api = {
-  status: (signal: AbortSignal) => http.get<Schema['Status']>('/api/status', { signal }),
   searchListings: (params: operations['searchListings']['parameters']['query'], signal: AbortSignal) =>
     http.get<Schema['ListingSearchResult']>('/api/listings', { params, signal }),
   listing: (id: string, signal: AbortSignal) =>

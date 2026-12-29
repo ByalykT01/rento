@@ -1,7 +1,7 @@
 import { Box, Button, Group, Text } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
-import type { components } from './api.generated'
+import type { components } from '../../api.generated'
 import { initialViewport, type Viewport } from './discoverySearch'
 import { Map, Marker, NavigationControl } from 'maplibre-gl'
 import { warsawMapStyle } from './warsawMapStyle'
@@ -23,6 +23,8 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<Map | null>(null)
   const [startingArea] = useState(viewport)
+  const cameraArea = useRef(startingArea)
+  const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [mapReady, setMapReady] = useState(false)
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
     instance.once('load', () => setMapReady(true))
     instance.addControl(new NavigationControl({ showCompass: false }))
     map.current = instance
-    let settleTimer: ReturnType<typeof setTimeout>
+    cameraArea.current = startingArea
     const updateViewport = () => {
       // The map can finish loading while another lazy route is opening.
       if (router.history.location.pathname !== '/') return
@@ -58,20 +60,38 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
         north: bounds.getNorth(),
         zoom: Math.min(22, Math.floor(instance.getZoom())),
       }
+      cameraArea.current = area
       void navigate({ search: previous => ({ ...previous, area }), replace: true, resetScroll: false })
     }
-    instance.on('moveend', () => {
-      clearTimeout(settleTimer)
-      settleTimer = setTimeout(updateViewport, 120)
+    function scheduleUpdate() {
+      clearTimeout(settleTimer.current)
+      settleTimer.current = setTimeout(updateViewport, 120)
+    }
+    instance.on('moveend', event => {
+      if (!('fromSearch' in event)) scheduleUpdate()
     })
-    if (startingArea === initialViewport) updateViewport()
+    if (startingArea === initialViewport) scheduleUpdate()
 
     return () => {
-      clearTimeout(settleTimer)
+      clearTimeout(settleTimer.current)
       map.current = null
       instance.remove()
     }
   }, [navigate, router, startingArea, setMapUnavailable])
+
+  useEffect(() => {
+    const instance = map.current
+    const current = cameraArea.current
+    const { west, south, east, north, zoom } = viewport
+    if (!instance || (current.west === west && current.south === south &&
+      current.east === east && current.north === north && current.zoom === zoom)) return
+
+    // A route change supersedes any unsettled pan. Ignore its own moveend.
+    clearTimeout(settleTimer.current)
+    cameraArea.current = viewport
+    setOverview(false)
+    instance.fitBounds([west, south, east, north], { animate: false }, { fromSearch: true })
+  }, [viewport, setOverview])
 
   useEffect(() => {
     const instance = map.current

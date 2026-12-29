@@ -1,9 +1,9 @@
-import type { components, operations } from './api.generated'
-import { propertyDay } from './propertyDay'
+import type { components, operations } from '../../api.generated'
+import { propertyDay } from '../../propertyDay'
 
 type StayDates = components['schemas']['StayDates']
 export type Viewport = Omit<operations['searchListings']['parameters']['query'], keyof StayDates | 'cursor'>
-type DiscoverySearch = Partial<StayDates> & { area?: Viewport }
+export type DiscoverySearch = Partial<StayDates> & { area?: Viewport }
 
 export const initialViewport: Viewport = { west: 20.95, south: 52.17, east: 21.10, north: 52.29 }
 

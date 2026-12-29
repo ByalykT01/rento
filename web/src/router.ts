@@ -1,4 +1,4 @@
-import { discoverySearch } from './discoverySearch'
+import { discoverySearch } from './features/discovery/discoverySearch'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router'
 import { Shell } from './Shell'
 import { Loading, PageError } from './PageState'
@@ -8,7 +8,7 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   validateSearch: discoverySearch,
-  component: lazyRouteComponent(() => import('./Home'), 'Home'),
+  component: lazyRouteComponent(() => import('./features/discovery/Home'), 'Home'),
 })
 const detailsRoute = createRoute({
   getParentRoute: () => rootRoute,
