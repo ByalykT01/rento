@@ -22,7 +22,7 @@ const detailsRoute = createRoute({
 const ownerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/owner',
-  component: lazyRouteComponent(() => import('./OwnerDashboard'), 'OwnerDashboard'),
+  component: lazyRouteComponent(() => import('./features/owner/OwnerDashboard'), 'OwnerDashboard'),
 })
 const messagesRoute = createRoute({
   getParentRoute: () => rootRoute,
