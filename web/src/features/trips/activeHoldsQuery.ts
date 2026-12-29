@@ -1,6 +1,6 @@
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { api, isAuthError, isSuccess } from './api'
-import type { RenterSession } from './session'
+import { api, isAuthError, isSuccess } from '../../api'
+import type { RenterSession } from '../../session'
 
 export class ActiveHoldsError extends Error {
   constructor(readonly status: number) {

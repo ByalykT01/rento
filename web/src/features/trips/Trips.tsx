@@ -1,8 +1,8 @@
 import { Container, Stack, Title } from '@mantine/core'
 import { useSearch } from '@tanstack/react-router'
 import { ActiveHolds } from './ActiveHolds'
-import { EmptyState } from './PageState'
-import { useRenterSession } from './session'
+import { EmptyState } from '../../PageState'
+import { useRenterSession } from '../../session'
 
 export function Trips() {
   const { hold } = useSearch({ from: '/trips' })

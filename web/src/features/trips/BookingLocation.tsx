@@ -1,8 +1,8 @@
 import { Alert, Button, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, isAuthError, isSuccess } from './api'
-import type { components } from './api.generated'
+import { api, isAuthError, isSuccess } from '../../api'
+import type { components } from '../../api.generated'
 
 export function BookingLocation({ id, username }: { id: string; username: string }) {
   const [visible, setVisible] = useState(false)

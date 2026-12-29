@@ -1,4 +1,4 @@
-import { isAuthError } from './api'
+import { isAuthError } from '../../api'
 
 export class TripsRequestError extends Error {
   constructor(readonly status: number, message: string) {

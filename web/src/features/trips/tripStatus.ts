@@ -1,4 +1,4 @@
-import type { components } from './api.generated'
+import type { components } from '../../api.generated'
 
 type Booking = components['schemas']['Booking']
 type Attempt = components['schemas']['PaymentAttempt']

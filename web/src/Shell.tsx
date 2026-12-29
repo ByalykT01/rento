@@ -4,7 +4,7 @@ import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { Loading, PageError } from './PageState'
 import { useSession } from './session'
-import { takeCheckout } from './checkoutReturn'
+import { takeCheckout } from './features/trips/checkoutReturn'
 import { takeReservation } from './features/listing/reservationReturn'
 
 export function Shell() {

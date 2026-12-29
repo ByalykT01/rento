@@ -1,12 +1,12 @@
 import { Alert, Badge, Button, Stack, Text } from '@mantine/core'
 import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, isAuthError, isSuccess } from './api'
+import { api, isAuthError, isSuccess } from '../../api'
 import { activeHoldsKey } from './activeHoldsQuery'
 import { paymentStatuses } from './tripStatus'
 import { isTripAuthError, retryTripRequest, TripsRequestError } from './tripRequest'
 import { rememberCheckout } from './checkoutReturn'
-import type { RenterSession } from './session'
+import type { RenterSession } from '../../session'
 
 export function ProviderCheckout({ id, session, active }: { id: string; session: RenterSession; active: boolean }) {
   const client = useQueryClient()

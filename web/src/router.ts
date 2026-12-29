@@ -40,7 +40,7 @@ const tripsRoute = createRoute({
     hold: typeof search.hold === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(search.hold)
       ? search.hold.toLowerCase() : undefined,
   }),
-  component: lazyRouteComponent(() => import('./Trips'), 'Trips'),
+  component: lazyRouteComponent(() => import('./features/trips/Trips'), 'Trips'),
 })
 export const router = createRouter({
   routeTree: rootRoute.addChildren([indexRoute, detailsRoute, ownerRoute, messagesRoute, tripsRoute]),

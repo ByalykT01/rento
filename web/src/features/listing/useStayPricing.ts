@@ -3,7 +3,7 @@ import { stayEstimateKey } from './listingQuery'
 import { invalidateRentalSearch } from '../discovery/useRentalSearch'
 import { useEffect } from 'react'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { activeHoldsKey, useActiveHolds } from '../../activeHoldsQuery'
+import { activeHoldsKey, useActiveHolds } from '../trips/activeHoldsQuery'
 import { useRenterSession } from '../../session'
 import type { components } from '../../api.generated'
 
