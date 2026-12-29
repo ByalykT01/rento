@@ -12,3 +12,5 @@ docker compose up --build --wait
 ```
 
 Open [Rento](http://127.0.0.1:8080). Demo login credentials are in `.env`.
+
+See the [frontend guide and rollout plan](web/README.md) for feature structure and targeted checks.

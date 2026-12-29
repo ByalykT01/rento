@@ -1,0 +1,99 @@
+# Frontend development
+
+Rento uses React, TypeScript, Mantine, TanStack Router and TanStack Query.
+The [OpenAPI contract](../docs/rento.openapi.yaml) defines the HTTP operations
+and data formats shared with the backend.
+
+## Working on a feature
+
+Start in `src/features`. The messaging entry
+points are `MessagesPage` for the lazy route and `ContactOwner` for listing details.
+Import each directly so the listing page does not load the inbox.
+The route owns the selected conversation in the URL. A reload, a shared link and browser navigation must agree.
+
+- Keep UI, local styles, behavior and tests together by feature. Keep state near
+  its owner. Drafts live in memory per conversation until the account changes
+  or the inbox closes. Query manages server data. The shell replaces the
+  entire workspace cache on identity changes.
+  Never persist private messages or credentials in browser storage.
+- Share HTTP transport and generated contracts through `src/api.ts` and
+  `src/api.generated.d.ts`. For a wire change, edit OpenAPI first and run
+  `npm run api:generate`. Keep retry policy and user-facing errors in the feature.
+- Other features may use the entry points. Keep query keys and effects internal.
+  Move code to shared UI or infrastructure when a second feature needs the
+  same behavior. Keep the existing root files until their feature moves.
+- Use the existing Mantine theme, shell colors and keyboard focus treatment.
+  Design for narrow screens, long translated text, empty data, slow responses,
+  session changes and recovery from failures. Keep action labels accessible.
+- Test behavior at the smallest useful level. Use Vitest for rules, Testing
+  Library with real providers for interactions, and Selenide for browser,
+  server and cross-tab behavior. Put DOM selectors in the Java page object.
+
+## Rollout
+
+| Step | Scope | Behavior to protect before moving on |
+| --- | --- | --- |
+| 1. Messaging | Inbox, live history, composer, listing contact | Paging during reconnect, retry identity, unread state, session isolation and mobile back navigation |
+| 2. Owner | Listing editor, publication, photos and availability | Draft validation, upload recovery, publication rules, protected dates and ownership |
+| 3. Discovery | Search URL, viewport, map and results | Stale replies, map/list agreement, deep links, keyboard results and small screens |
+| 4. Listing and quote | Gallery, dates, estimate and quote | Date boundaries, quote expiry, sign-in return and preserving search state |
+| 5. Booking and trips | Holds, checkout, recovery and cancellation | Idempotent retries, expiry, provider return, private location and receipt visibility |
+
+Treat each row as an independently releasable change. Characterize existing
+behavior first, migrate one route or workflow at a time, then delete displaced
+code. Reassess common UI and testing helpers after each step. Introduce a new
+state library, transport or backend endpoint only for a documented need.
+
+## Owner workspace
+
+`OwnerDashboard` owns the portfolio filters and active editor. A listing row
+opens photos or availability on demand. Keep private details and writes inside
+the signed-in workspace. The server checks ownership on each operation.
+
+- Publication has two states. Unpublishing returns a listing to draft.
+  Saving and publishing are separate actions. Only a public pin is required
+  for publication once the draft exists.
+- The server derives an approximate public pin from an exact one. Never
+  populate public fields with private coordinates. An empty private location
+  object clears the saved address. Omitting it preserves the address.
+- Keep the same upload ID when retrying the selected file. Published photos
+  are read-only. Wait for photo writes to settle before changing publication.
+- Calendar ranges include the first night and exclude checkout. Only manual
+  blocks can be removed. The server makes the final conflict decision because
+  holds and concurrent changes may be absent from the displayed calendar.
+
+## Discovery
+
+The route validates shared dates and map bounds independently. The date form
+keeps edits local until submission. The search key includes only the applied
+dates and viewport. Each page uses the query cancellation signal. The first
+page supplies the map features and total, and subsequent pages append rentals.
+A failed page can be retried with its original cursor.
+
+The mobile list loads MapLibre on demand. Keep map imports inside the lazy
+map module and use the shared stay date input for accessible calendar controls.
+
+## Verification
+
+From `web/`, use `npm ci` and `npm run dev` with the local backend. Run
+`npm test -- src/features/messaging` or target a file and test name with
+`npm test -- MessagesPage.test.tsx -t 'switching conversations'`.
+Use `npm run typecheck` and `npm run lint` for cross-file changes.
+Run `npm run build` for a deployable frontend. The Docker build runs frontend
+tests alongside its other checks. For live messaging changes also run
+`MessagingBrowserSmokeIT` against the rebuilt deployment.
+For discovery run `npm test -- src/features/discovery` and
+`BrowserDiscoverySmokeIT` against the rebuilt deployment.
+For owner changes run `npm test -- src/features/owner` and use
+`OwnerPhotosSmokeIT` for the live photo and publication flow.
+
+Check a production build at 360, 390, 768 and 1440 CSS pixels. Include
+keyboard-only navigation, a long title, unbroken text and at least one failure
+path. For route changes, compare compressed JavaScript on a fresh page load
+with the previous build. Keep the map bundle off routes that do not use it.
+
+Messages use a 50-row history page. The first request loads the newest page.
+Older reads prepend earlier rows. Stream events carry no message text and only
+prompt a fetch after the newest known sequence. A reconnect always catches up,
+even if no event arrived. A failed send keeps its identifier for an unchanged
+retry. Acknowledgements advance only through the last loaded sequence.
