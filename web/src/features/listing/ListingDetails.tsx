@@ -1,4 +1,4 @@
-import { ContactOwner } from './features/messaging/ContactOwner'
+import { ContactOwner } from '../messaging/ContactOwner'
 import { Alert, Button, Container, Grid, Group, Stack, Title, Text } from '@mantine/core'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { useListing } from './listingQuery'
@@ -7,7 +7,8 @@ import { StayEstimate } from './StayEstimate'
 
 export function ListingPage() {
   const { id } = useParams({ from: '/listings/$id' })
-  const { checkIn, checkOut } = useSearch({ from: '/listings/$id' })
+  const search = useSearch({ from: '/listings/$id' })
+  const { checkIn, checkOut, area } = search
   const listing = useListing(id)
 
   const rental = listing.data
@@ -19,6 +20,7 @@ export function ListingPage() {
         {listing.isError && <Alert color="red" title="Rental details could not be loaded"><Button variant="light" color="red" onClick={() => void listing.refetch()}>Try again</Button></Alert>}
         {listing.isSuccess && (rental ? (
           <Stack component="article" gap="lg">
+            {area && <Link to="/" search={search}>Back to search results</Link>}
             <Title order={1}>{rental.title}</Title>
             {rental.maxGuests !== null && <Text c="var(--muted)">Guest capacity: {rental.maxGuests}</Text>}
             <Grid gap={{ base: 'lg', md: 'xl' }} align="flex-start">
@@ -36,14 +38,14 @@ export function ListingPage() {
                 </Stack>
               </Grid.Col>
               <Grid.Col span={{ base: 12, md: rental.photos.length ? 5 : 6 }}>
-                <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={rental.id} checkIn={checkIn} checkOut={checkOut} />
+                <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={rental.id} {...search} />
               </Grid.Col>
             </Grid>
           </Stack>
         ) : <Stack align="flex-start" gap="md">
           <Title order={1}>Rental unavailable</Title>
           <Text>This rental is no longer available to browse.</Text>
-          <Button component={Link} to="/">Browse rentals</Button>
+          <Button renderRoot={props => <Link {...props} to="/" search={search} />}>Browse rentals</Button>
         </Stack>)}
       </Stack>
     </Container>

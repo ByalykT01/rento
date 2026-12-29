@@ -1,5 +1,5 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query'
-import { api, isSuccess } from './api'
+import { api, isSuccess } from '../../api'
 
 const listings = ['listing'] as const
 const listingKey = (id: string) => [...listings, id] as const

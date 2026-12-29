@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, isAuthError, isSuccess } from '../../api'
-import { invalidateListing } from '../../listingQuery'
+import { invalidateListing } from '../listing/listingQuery'
 import type { Session } from './listings'
 
 export type Upload = { id: string; file: File }

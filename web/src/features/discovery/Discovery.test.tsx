@@ -88,6 +88,7 @@ it('clears dates and pagination while retaining the shared map area', async () =
   const user = openSearch()
   const link = await screen.findByRole('link', { name: 'Garden flat' })
   expect(link.getAttribute('href')).toContain('checkIn=' + dates.checkIn)
+  expect(JSON.parse(new URL(link.getAttribute('href')!, location.href).searchParams.get('area')!)).toEqual(area)
   await user.click(screen.getByRole('button', { name: 'Clear dates' }))
   await screen.findByRole('link', { name: 'Garden flat' })
   expect(read.mock.calls.map(([params]) => params)).toEqual([

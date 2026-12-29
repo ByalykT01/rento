@@ -112,7 +112,8 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
       } else {
         pin = document.createElement('a')
         pin.className = 'listing-pin'
-        pin.href = router.buildLocation({ to: '/listings/$id', params: { id: feature.id }, search: dates ?? {} }).href
+        pin.href = router.buildLocation({ to: '/listings/$id', params: { id: feature.id },
+          search: { ...dates, area: viewport === initialViewport ? undefined : viewport } }).href
         const title = feature.title ?? 'Rental'
         pin.setAttribute('aria-label', title)
         pin.title = title
@@ -120,7 +121,7 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
       return new Marker({ element: pin }).setLngLat([feature.longitude, feature.latitude]).addTo(instance)
     })
     return () => markers.forEach(marker => marker.remove())
-  }, [dates, features, overview, router])
+  }, [dates, features, overview, router, viewport])
 
   useEffect(() => {
     const instance = map.current

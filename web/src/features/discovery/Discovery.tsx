@@ -49,7 +49,7 @@ export function Discovery() {
           </Suspense>
         </Grid.Col>}
         <Grid.Col span={narrow || !showMap ? 12 : 5} order={narrow ? 2 : 1}>
-          <RentalResults {...results} dates={dates} overview={overview} showList={showList}
+          <RentalResults {...results} applied={applied} overview={overview} showList={showList}
             mapUnavailable={mapUnavailable} />
         </Grid.Col>
       </Grid>

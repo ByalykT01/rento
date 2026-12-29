@@ -5,6 +5,8 @@ import java.time.LocalDate;
 import com.codeborne.selenide.SelenideDriver;
 import com.codeborne.selenide.SelenideElement;
 
+import static com.codeborne.selenide.Condition.exactText;
+
 public record ListingPage(SelenideDriver browser) {
     public SelenideElement heading() {
         return browser.$("h1");
@@ -16,6 +18,10 @@ public record ListingPage(SelenideDriver browser) {
 
     public SelenideElement returnToDiscovery() {
         return browser.$("main a[href='/']");
+    }
+
+    public SelenideElement backToResults() {
+        return browser.$$("main a").findBy(exactText("Back to search results"));
     }
 
     public ReservationPanel reservation() {

@@ -1,17 +1,17 @@
 import { Alert, Button, Stack, Text, Title } from '@mantine/core'
 import { Link } from '@tanstack/react-router'
 import { formatGrosz } from '../../stayFormatting'
-import type { components } from '../../api.generated'
+import type { DiscoverySearch } from './discoverySearch'
 import type { useRentalSearch } from './useRentalSearch'
 
 type Props = ReturnType<typeof useRentalSearch> & {
-  dates: components['schemas']['StayDates'] | null
+  applied: DiscoverySearch
   overview: boolean
   showList: boolean
   mapUnavailable: boolean
 }
 
-export function RentalResults({ search, listings, total, dates, overview, showList, mapUnavailable }: Props) {
+export function RentalResults({ search, listings, total, applied, overview, showList, mapUnavailable }: Props) {
   return (
     <Stack className="rental-results" gap="sm" aria-live="polite">
       {overview ? <Text>Select a cluster or search dates to see rentals in that area.</Text> : <>
@@ -23,14 +23,14 @@ export function RentalResults({ search, listings, total, dates, overview, showLi
           <Button variant="subtle" size="sm" onClick={() => void search.refetch()}>Try again</Button>
         </Alert>}
         {search.isSuccess && !listings.length &&
-          <Text>{dates ? 'No rentals available for these dates in this area.' : 'No rentals in this area.'}</Text>}
+          <Text>{applied.checkIn ? 'No rentals available for these dates in this area.' : 'No rentals in this area.'}</Text>}
         {showList && total !== undefined && total > listings.length && <Text size="sm" c="var(--muted)">
           Showing {listings.length} of {total} rentals.
         </Text>}
         {showList && listings.length > 0 && <ul>
           {listings.map(({ id, title, price }) => (
             <li key={id}>
-              <Link to="/listings/$id" params={{ id }} search={dates ?? {}}>{title}</Link>
+              <Link to="/listings/$id" params={{ id }} search={applied}>{title}</Link>
               {price && <div className="rental-price">
                 <strong>{formatGrosz(price.totalGrosz)}</strong> for {price.nights} {price.nights === 1 ? 'night' : 'nights'}
                 {price.nights > 1 && <span>{formatGrosz(price.nightlyRateGrosz)} / night</span>}

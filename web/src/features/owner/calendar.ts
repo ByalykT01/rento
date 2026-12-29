@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, isAuthError, isSuccess } from '../../api'
-import { invalidateListing } from '../../listingQuery'
+import { invalidateListing } from '../listing/listingQuery'
 import { invalidateRentalSearch } from '../discovery/useRentalSearch'
 import type { components } from '../../api.generated'
 import type { Session } from './listings'

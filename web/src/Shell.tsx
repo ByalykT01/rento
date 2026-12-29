@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { Loading, PageError } from './PageState'
 import { useSession } from './session'
 import { takeCheckout } from './checkoutReturn'
-import { takeReservation } from './reservationReturn'
+import { takeReservation } from './features/listing/reservationReturn'
 
 export function Shell() {
   const session = useSession()
@@ -25,7 +25,7 @@ export function Shell() {
     }
     if (pending && renterSession && typeof renterSession === 'object' && window.location.pathname === '/') {
       void navigate({ to: '/listings/$id', params: { id: pending.listingId },
-        search: { checkIn: pending.checkIn, checkOut: pending.checkOut }, replace: true })
+        search: { checkIn: pending.checkIn, checkOut: pending.checkOut, area: pending.area }, replace: true })
     }
   }, [renterSession, ownerSession, navigate])
   if (session.isPending) return <Loading />

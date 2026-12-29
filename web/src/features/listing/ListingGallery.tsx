@@ -1,8 +1,8 @@
 import { Button, Group, Stack, Text } from '@mantine/core'
 import { useState } from 'react'
-import { api } from './api'
-import { ListingPhotoImage } from './ListingPhotoImage'
-import type { components } from './api.generated'
+import { api } from '../../api'
+import { ListingPhotoImage } from '../../ListingPhotoImage'
+import type { components } from '../../api.generated'
 
 export function ListingGallery({ listing }: { listing: components['schemas']['ListingDetails'] }) {
   const [selected, setSelected] = useState(0)

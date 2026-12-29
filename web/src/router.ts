@@ -1,4 +1,4 @@
-import { discoverySearch } from './features/discovery/discoverySearch'
+import { discoverySearch, readArea, type DiscoverySearch } from './features/discovery/discoverySearch'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router'
 import { Shell } from './Shell'
 import { Loading, PageError } from './PageState'
@@ -13,11 +13,12 @@ const indexRoute = createRoute({
 const detailsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/listings/$id',
-  validateSearch: (search: Record<string, unknown>): { checkIn?: string; checkOut?: string } => ({
+  validateSearch: (search: Record<string, unknown>): DiscoverySearch => ({
+    area: readArea(search.area),
     checkIn: typeof search.checkIn === 'string' ? search.checkIn : undefined,
     checkOut: typeof search.checkOut === 'string' ? search.checkOut : undefined,
   }),
-  component: lazyRouteComponent(() => import('./ListingDetails'), 'ListingPage'),
+  component: lazyRouteComponent(() => import('./features/listing/ListingDetails'), 'ListingPage'),
 })
 const ownerRoute = createRoute({
   getParentRoute: () => rootRoute,

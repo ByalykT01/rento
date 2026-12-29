@@ -3,6 +3,7 @@ import { StayDateInput } from '../../StayDateInput'
 import { useState, type SubmitEvent } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { propertyDay } from '../../propertyDay'
+import { validStayDates } from '../../stayDates'
 
 type Props = { onApply: () => void; onRepeat: () => void }
 
@@ -15,7 +16,8 @@ export function StaySearch({ onApply, onRepeat }: Props) {
 
   function applyDates(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!checkIn || checkIn < propertyDay() || !checkOut || checkIn >= checkOut) {
+    const dates = validStayDates(checkIn ?? undefined, checkOut ?? undefined)
+    if (!dates) {
       setDateError(true)
       return
     }
@@ -24,7 +26,7 @@ export function StaySearch({ onApply, onRepeat }: Props) {
     if (applied.checkIn === checkIn && applied.checkOut === checkOut) {
       onRepeat()
     } else {
-      void navigate({ search: previous => ({ ...previous, checkIn, checkOut }), replace: true, resetScroll: false })
+      void navigate({ search: previous => ({ ...previous, ...dates }), replace: true, resetScroll: false })
     }
   }
 

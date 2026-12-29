@@ -10,6 +10,7 @@ import org.openqa.selenium.bidi.network.ContinueRequestParameters;
 import org.openqa.selenium.bidi.network.ProvideResponseParameters;
 import org.openqa.selenium.bidi.network.InterceptPhase;
 import org.testng.annotations.Test;
+import pl.rento.smoke.pages.DiscoveryPage;
 import pl.rento.smoke.pages.ListingPage;
 import pl.rento.smoke.pages.LoginPage;
 import pl.rento.smoke.pages.ReservationPanel;
@@ -17,9 +18,11 @@ import pl.rento.smoke.pages.TripsPage;
 import pl.rento.smoke.steps.AuthenticationSteps;
 import pl.rento.smoke.steps.ReservationSteps;
 
+import static com.codeborne.selenide.Condition.attributeMatching;
 import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
+import static com.codeborne.selenide.Condition.visible;
 import static org.assertj.core.api.Assertions.assertThat;
 import static pl.rento.smoke.SmokeDeployment.BASE_URL;
 
@@ -92,14 +95,24 @@ public class ReservationBrowserSmokeIT extends BrowserScenario {
         String title = "Sign-in stay " + UUID.randomUUID();
         String listing = fixtures.publishedListing(title, "Fictional 12, Warsaw");
         LocalDate checkIn = LocalDate.now().plusDays(28);
-        listingPage.openStay(listing, checkIn, checkIn.plusDays(2));
+        var discovery = new DiscoveryPage(browser);
+        browser.open("/?checkIn=" + checkIn + "&checkOut=" + checkIn.plusDays(2));
+        var result = discovery.resultLink(title).shouldBe(visible);
+        result.shouldHave(attributeMatching("href", ".*area=.*"));
+        String searchUrl = browser.getWebDriver().getCurrentUrl();
+        result.click();
         var reservation = listingPage.reservation();
         var panel = reservation.root();
         reservation.requestQuote();
         reservation.signInToHoldDates();
         login.submitCredentials(deployment.renter.username(), deployment.renter.password());
         listingPage.heading().shouldHave(exactText(title));
-        assertThat(browser.getWebDriver().getCurrentUrl()).contains("checkIn=" + checkIn, "checkOut=" + checkIn.plusDays(2));
+        assertThat(browser.getWebDriver().getCurrentUrl()).contains("checkIn=" + checkIn, "checkOut=" + checkIn.plusDays(2), "area=");
+        listingPage.backToResults().click();
+        discovery.resultLink(title).shouldBe(visible);
+        assertThat(browser.getWebDriver().getCurrentUrl()).isEqualTo(searchUrl);
+        discovery.resultLink(title).click();
+        listingPage.heading().shouldHave(exactText(title));
         reservation.holdButton().shouldNot(exist);
         reservation.requestQuote();
 
