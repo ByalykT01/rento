@@ -74,18 +74,21 @@ public class ProviderRestartSmokeIT {
     private record Stay(UUID listing, UUID booking, String competing, Map<String, String> dates) {}
 
     private Stay holdStayWithCompetingQuote(App app, JdbcClient jdbc) {
-        String from = StayAdmission.today().plusDays(7).toString();
-        String until = StayAdmission.today().plusDays(9).toString();
-        Map<String, String> dates = Map.of("checkIn", from, "checkOut", until);
+        var arrival = StayAdmission.today().plusDays(7);
+        var departure = arrival.plusDays(2);
+        var dates = Map.of("checkIn", arrival.toString(), "checkOut", departure.toString());
         UUID listing = ListingFixture.warsawStudio(25_000).insert(jdbc, "PUBLISHED");
         jdbc.sql("""
                 UPDATE listings SET private_address = 'Fictional 9, Warsaw',
                     exact_location = ST_SetSRID(ST_MakePoint(21.013, 52.249), 4326) WHERE id = ?
                 """).param(listing).update();
-        UUID booking = UUID.fromString(quote(app.url(), listing, dates));
         String competing = quote(app.url(), listing, dates);
+        ListingFixture.overrideRate(jdbc, listing, arrival.plusDays(1), departure, 35_000);
+        UUID booking = UUID.fromString(quote(app.url(), listing, dates));
         var renter = signIn(app.url(), RENTER, "/api/renter/session");
         renter.request().put("/api/renter/holds/{id}", booking).then().statusCode(200);
+        // Restore the competitor's price before checkout. Recovery and refund must use the held terms.
+        jdbc.sql("DELETE FROM listing_rates WHERE unit_id = ?").param(listing).update();
         return new Stay(listing, booking, competing, dates);
     }
 
@@ -188,7 +191,7 @@ public class ProviderRestartSmokeIT {
         assertBookingContract(cancellation);
         var cancelled = cancellation.jsonPath();
         assertThat(cancelled.getString("refund.status")).isEqualTo("PENDING");
-        assertThat(cancelled.getLong("refund.totalGrosz")).isEqualTo(50_000);
+        assertThat(cancelled.getLong("refund.totalGrosz")).isEqualTo(60_000);
         assertThat(provider.awaitRefund()).isTrue();
         browser.refresh();
         card.root().shouldHave(text("Refund"), text("Pending"));
@@ -381,7 +384,7 @@ public class ProviderRestartSmokeIT {
         var registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
         assertThat(registry.getSchema(schema).validate(response.asString(), InputFormat.JSON)).isEmpty();
         assertThat(response.jsonPath().getString("status")).isEqualTo(state);
-        assertThat(response.jsonPath().getLong("totalGrosz")).isEqualTo(50_000);
+        assertThat(response.jsonPath().getLong("totalGrosz")).isEqualTo(60_000);
     }
 
     private static App start(String dbUrl, String schema, Path roster, Path web, String provider, String phase) throws IOException {
