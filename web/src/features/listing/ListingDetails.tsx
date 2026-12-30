@@ -4,12 +4,13 @@ import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { useListing } from './listingQuery'
 import { ListingGallery } from './ListingGallery'
 import { StayEstimate } from './StayEstimate'
+import { listingSearch } from './listingSearch'
 
 export function ListingPage() {
   const { id } = useParams({ from: '/listings/$id' })
-  const search = useSearch({ from: '/listings/$id' })
-  const { checkIn, checkOut, area, fromDiscovery } = search
-  const results = { checkIn, checkOut, area }
+  const search = useSearch({ from: '/listings/$id', select: listingSearch, structuralSharing: true })
+  const { fromDiscovery, ...results } = search
+  const { checkIn, checkOut, area } = results
   const listing = useListing(id)
 
   const rental = listing.data

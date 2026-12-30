@@ -29,11 +29,15 @@ public record DiscoveryPage(SelenideDriver browser) {
     }
 
     public SelenideElement results() {
-        return browser.$("[aria-label='Find a rental'] [aria-live='polite']");
+        return browser.$("[aria-label='Rental results']");
     }
 
     public SelenideElement resultLink(String title) {
         return results().$$("a").findBy(exactText(title));
+    }
+
+    public SelenideElement cover(String title) {
+        return resultLink(title).ancestor("li").$("img");
     }
 
     public SelenideElement zoomInButton() {
@@ -56,7 +60,21 @@ public record DiscoveryPage(SelenideDriver browser) {
         browser.$$("button").findBy(exactText("Show list")).click();
     }
 
-    public SelenideElement searchDatesButton() {
-        return browser.$$("button").findBy(exactText("Search dates"));
+    public RentalFilters filters() {
+        return new RentalFilters(browser.$("form[aria-label='Rental filters']"));
+    }
+
+    public record RentalFilters(SelenideElement root) {
+        public SelenideElement guests() {
+            return root.$("input[name='minGuests']");
+        }
+
+        public SelenideElement budget() {
+            return root.$("input[name='budget']");
+        }
+
+        public void search() {
+            root.$("button[type='submit']").click();
+        }
     }
 }

@@ -18,7 +18,7 @@ type Estimate = components['schemas']['StayPrice']
 type Hold = components['schemas']['Hold']
 
 export function StayEstimate({ id, search }: StayEstimateProps) {
-  const { checkIn, checkOut, area, fromDiscovery } = search
+  const { checkIn, checkOut, ...context } = search
   const navigate = useNavigate({ from: '/listings/$id' })
   const dates = validStayDates(checkIn, checkOut)
   const [formState, setFormState] = useState<'applied' | 'editing' | 'invalid'>(
@@ -33,7 +33,7 @@ export function StayEstimate({ id, search }: StayEstimateProps) {
   }
 
   function rememberStay() {
-    if (dates) rememberReservation(id, dates, { area, fromDiscovery })
+    if (dates) rememberReservation(id, dates, context)
   }
 
   function applyDates(event: SubmitEvent<HTMLFormElement>) {
@@ -52,7 +52,7 @@ export function StayEstimate({ id, search }: StayEstimateProps) {
     if (nextCheckIn === checkIn && nextCheckOut === checkOut) {
       refresh()
     } else {
-      void navigate({ search: { area, fromDiscovery, checkIn: nextCheckIn, checkOut: nextCheckOut }, resetScroll: false })
+      void navigate({ search: { ...context, checkIn: nextCheckIn, checkOut: nextCheckOut }, resetScroll: false })
     }
   }
 

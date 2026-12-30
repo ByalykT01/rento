@@ -2,7 +2,7 @@ import type { components } from '../../api.generated'
 import { listingSearch, type ListingSearch } from './listingSearch'
 
 const key = 'rento-reservation-return'
-type SearchContext = Pick<ListingSearch, 'area' | 'fromDiscovery'>
+type SearchContext = Omit<ListingSearch, keyof components['schemas']['StayDates']>
 
 export function rememberReservation(listingId: string, dates: components['schemas']['StayDates'], context: SearchContext) {
   try {

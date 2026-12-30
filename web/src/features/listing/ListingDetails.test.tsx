@@ -51,15 +51,16 @@ it('uses the displayed rental for estimates and quotes even with a conflicting q
   expect(api.issueQuote).toHaveBeenCalledWith('flat', dates)
 })
 
-it('keeps a way back to the original search while retrying rental details', async () => {
+it('keeps a way back to the original filtered search while retrying rental details', async () => {
   vi.mocked(api.listing).mockRejectedValue(new Error('Offline'))
-  openListing({ ...dates, id: 'wrong', fromDiscovery: 'true' })
+  const filters = { ...dates, minGuests: '4', maxTotalGrosz: '60000' }
+  openListing({ ...filters, id: 'wrong', fromDiscovery: 'true' })
   await screen.findByText('Loading rental…')
   const back = screen.getByRole('link', { name: 'Back to search results' })
   const params = new URL(back.getAttribute('href')!, location.href).searchParams
   expect(JSON.parse(params.get('area')!)).toEqual(area)
   params.delete('area')
-  expect(Object.fromEntries(params)).toEqual(dates)
+  expect(Object.fromEntries(params)).toEqual(filters)
 })
 
 it('rejects a same-day checkout before requesting an estimate', async () => {
@@ -83,9 +84,10 @@ it('retries an unconfirmed hold with the same quote across a year boundary', asy
   expect(api.issueQuote).toHaveBeenCalledOnce()
 })
 
-it('consumes a sign-in return once and preserves the original search area', () => {
-  rememberReservation('flat', dates, { area })
-  expect(takeReservation()).toMatchObject({ listingId: 'flat', search: { ...dates, area } })
+it('consumes a sign-in return once and preserves the original search area and filters', () => {
+  const filters = { area, minGuests: 4, maxTotalGrosz: 60000 }
+  rememberReservation('flat', dates, filters)
+  expect(takeReservation()).toMatchObject({ listingId: 'flat', search: { ...dates, ...filters } })
   expect(takeReservation()).toBeUndefined()
 })
 
@@ -98,7 +100,7 @@ it.each([-16, 1])('discards a sign-in return created %i minutes from now', minut
 
 it('discards an invalid saved viewport independently of valid dates', () => {
   rememberReservation('flat', dates, { area: { ...area, west: 25 } })
-  expect(takeReservation()).toMatchObject({ listingId: 'flat', search: { ...dates, area: undefined } })
+  expect(takeReservation()).toEqual({ listingId: 'flat', search: dates })
 })
 
 it('preserves the mobile discovery origin through sign-in without a map area', () => {

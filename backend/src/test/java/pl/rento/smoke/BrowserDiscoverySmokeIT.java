@@ -16,14 +16,17 @@ import org.testng.annotations.Test;
 import pl.rento.smoke.framework.BrowserConfiguration;
 import pl.rento.smoke.pages.DiscoveryPage;
 import pl.rento.smoke.pages.ListingPage;
+import pl.rento.smoke.pages.LoginPage;
 import pl.rento.smoke.pages.NavigationHeader;
 import pl.rento.smoke.pages.TripsPage;
 import pl.rento.smoke.steps.AuthenticationSteps;
 import pl.rento.smoke.steps.ReservationSteps;
 
+import static com.codeborne.selenide.Condition.attribute;
 import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
+import static com.codeborne.selenide.Condition.value;
 import static com.codeborne.selenide.Condition.visible;
 import static org.assertj.core.api.Assertions.assertThat;
 import static pl.rento.smoke.SmokeDeployment.BASE_URL;
@@ -109,6 +112,59 @@ public class BrowserDiscoverySmokeIT {
         browser.refresh();
         discovery.results().shouldHave(text("for 1 night"));
         assertThat(browser.getWebDriver().getCurrentUrl()).isEqualTo(url);
+    }
+
+    @Test(groups = "smoke")
+    public void groupSearchSurvivesSignInAndReturnFromListing() throws Exception {
+        startBrowser(true);
+        var deployment = new SmokeDeployment();
+        fixtures = new BrowserFixtures(deployment);
+        String title = "Group stay " + UUID.randomUUID();
+        fixtures.publishedMapPin(title, 4, 300);
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Warsaw"));
+        browser.open("/");
+        new ReservationSteps(browser).searchForGroupStay(today, today.plusDays(3), today.plusDays(5), 4, "600");
+
+        discovery.results().shouldHave(text("600.00 for 2 nights"));
+        var result = discovery.resultLink(title).shouldBe(visible);
+        discovery.pin(title).shouldHave(attribute("href", result.getAttribute("href")));
+        result.click();
+        var page = new ListingPage(browser);
+        page.reservation().requestQuote();
+        page.reservation().signInToHoldDates();
+        new LoginPage(browser).submitCredentials(deployment.renter.username(), deployment.renter.password());
+        page.backToResults().click();
+
+        discovery.filters().guests().shouldHave(value("4"));
+        discovery.filters().budget().shouldHave(value("600"));
+        discovery.resultLink(title).shouldBe(visible);
+        discovery.filters().budget().setValue("599.99");
+        discovery.filters().search();
+        discovery.resultLink(title).shouldNot(exist);
+        discovery.results().shouldHave(text("Rentals in this area ("));
+        discovery.pin(title).shouldNot(exist);
+    }
+
+    @Test(groups = "smoke")
+    public void changingCapacityIgnoresLateResultsFromTheUnfilteredSearch() {
+        startBrowser(true);
+        try (var searches = new ListingSearchStub(browser)) {
+            searches.delaySecondPage(true);
+            browser.open("/");
+            discovery.pin("First page listing").shouldBe(visible);
+            searches.keepNextPageInFlight();
+            requestSecondPage(searches);
+            var filters = discovery.filters();
+            filters.guests().setValue("4");
+            filters.search();
+            discovery.pin("Group rental").shouldBe(visible);
+            searches.deliver("Obsolete card page");
+
+            discovery.resultLink("Group rental").shouldBe(visible);
+            discovery.pin("Obsolete card page").shouldNot(exist);
+            discovery.resultLink("Obsolete card page").shouldNot(exist);
+            discovery.overviewButton().shouldNot(exist);
+        }
     }
 
     @Test(groups = "smoke")

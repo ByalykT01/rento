@@ -1,10 +1,9 @@
 import { useInfiniteQuery, type QueryClient } from '@tanstack/react-query'
 import { api, isSuccess } from '../../api'
 import type { components } from '../../api.generated'
-import type { Viewport } from './discoverySearch'
+import { initialViewport, type DiscoverySearch } from './discoverySearch'
 
 type SearchResult = components['schemas']['ListingSearchResult']
-type Dates = components['schemas']['StayDates'] | null
 const emptyFeatures: SearchResult['features'] = []
 const searchKey = ['listings'] as const
 
@@ -12,14 +11,15 @@ export function invalidateRentalSearch(client: QueryClient) {
   return client.invalidateQueries({ queryKey: searchKey })
 }
 
-export function useRentalSearch(viewport: Viewport, dates: Dates, overview: boolean) {
+export function useRentalSearch(applied: DiscoverySearch, overview: boolean) {
+  const { area = initialViewport, ...filters } = applied
   const search = useInfiniteQuery({
     retry: false,
     enabled: !overview,
-    queryKey: [...searchKey, viewport, dates],
+    queryKey: [...searchKey, area, filters],
     initialPageParam: null as string | null,
     queryFn: async ({ signal, pageParam }): Promise<SearchResult> => {
-      const response = await api.searchListings({ ...viewport, ...dates, cursor: pageParam ?? undefined }, signal)
+      const response = await api.searchListings({ ...area, ...filters, cursor: pageParam ?? undefined }, signal)
       if (!isSuccess(response.status)) throw new Error('Search unavailable')
       return response.data
     },

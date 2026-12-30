@@ -7,10 +7,12 @@ import java.util.UUID;
 import javax.imageio.ImageIO;
 
 import org.testng.annotations.Test;
+import pl.rento.smoke.pages.DiscoveryPage;
 import pl.rento.smoke.pages.ListingPage;
 import pl.rento.smoke.pages.OwnerListingsPage;
 import pl.rento.smoke.steps.AuthenticationSteps;
 
+import static com.codeborne.selenide.Condition.attribute;
 import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.image;
@@ -32,6 +34,8 @@ public class OwnerPhotosSmokeIT extends BrowserScenario {
 
         String photoUrl = verifyPublishedGallery(title);
         SmokeDeployment.request().get(photoUrl).then().statusCode(200).contentType("image/jpeg");
+        browser.open("/");
+        new DiscoveryPage(browser).cover(title).shouldHave(image, attribute("src", photoUrl));
 
         removeBothPhotosAndRepublish(row);
         listingPage.heading().shouldHave(exactText(title));

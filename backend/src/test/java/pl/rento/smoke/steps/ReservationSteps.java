@@ -16,7 +16,15 @@ public record ReservationSteps(SelenideDriver browser) {
 
     public void searchForStay(LocalDate today, LocalDate checkIn, LocalDate checkOut) {
         selectStayDates(today, checkIn, checkOut);
-        new DiscoveryPage(browser).searchDatesButton().click();
+        new DiscoveryPage(browser).filters().search();
+    }
+
+    public void searchForGroupStay(LocalDate today, LocalDate checkIn, LocalDate checkOut, int guests, String totalPln) {
+        selectStayDates(today, checkIn, checkOut);
+        var filters = new DiscoveryPage(browser).filters();
+        filters.guests().setValue(String.valueOf(guests));
+        filters.budget().setValue(totalPln);
+        filters.search();
     }
 
     public void quoteAndHold(ReservationPanel reservation) {

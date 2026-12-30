@@ -85,20 +85,32 @@ the signed-in workspace. The server checks ownership on each operation.
 
 ## Discovery
 
-The route validates shared dates and map bounds independently. The date form
-keeps edits local until submission. The search key includes only the applied
-dates and viewport. Each page uses the query cancellation signal. The first
-page supplies the map features and total, and subsequent pages append rentals.
-A failed page can be retried with its original cursor.
+The route validates shared filters and map bounds independently. Keep form
+edits local until submission, even when the map moves. The search key and
+cursor cover the applied dates, capacity, budget, bounds and zoom. Each page
+uses the query cancellation signal. The first page supplies the map features
+and total. Subsequent pages append rentals. Retry a failed page with its
+original cursor and start at page one after any criteria change.
+
+- `minGuests` filters by declared capacity. Unknown capacity remains visible
+  until a minimum is set. Capacity is advisory and does not change the quote
+  or hold.
+- `maxTotalGrosz` is an inclusive limit on the estimated price for all nights.
+  Convert PLN text to integer grosz without floating-point multiplication.
+  Clearing dates removes the budget and keeps the applied capacity and area.
+- A card uses the first active photo by upload order. Search returns metadata
+  only. Load the public image lazily and keep the link usable on image failure.
+- City overview tiles contain unfiltered counts. Hide that mode whenever
+  capacity or dates are applied. Keep the list available if the map fails.
 
 The mobile list loads MapLibre on demand. Keep map imports inside the lazy
 map module and use the shared stay date input for accessible calendar controls.
 
 ## Listing and trips
 
-The listing route carries the selected dates and validated map area from discovery.
+The listing route carries the applied filters and validated map area from discovery.
 The sign-in return is a one-time navigation hint that expires after 15 minutes.
-Keep the stay dates and area together when returning to search. The listing
+Keep filters and area together when returning to search. The listing
 and discovery forms share the Warsaw date rules in `src/stayDates.ts`.
 
 The trips route reconciles holds and bookings by quote ID after checkout.

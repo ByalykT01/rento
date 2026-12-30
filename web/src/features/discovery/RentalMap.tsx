@@ -2,22 +2,22 @@ import { Box, Button, Group, Text } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import type { components } from '../../api.generated'
-import { initialViewport, type Viewport } from './discoverySearch'
+import { hasFilters, initialViewport, type DiscoverySearch } from './discoverySearch'
 import { Map, Marker, NavigationControl } from 'maplibre-gl'
 import { warsawMapStyle } from './warsawMapStyle'
 import { showCityOverview } from './cityOverview'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 export type MapProps = {
-  viewport: Viewport
+  applied: DiscoverySearch
   features: components['schemas']['ListingSearchResult']['features']
-  dates: components['schemas']['StayDates'] | null
   overview: boolean
   setOverview: (active: boolean) => void
   setMapUnavailable: (failed: boolean) => void
 }
 
-export default function RentalMap({ viewport, features, dates, overview, setOverview, setMapUnavailable }: MapProps) {
+export default function RentalMap({ applied, features, overview, setOverview, setMapUnavailable }: MapProps) {
+  const viewport = applied.area ?? initialViewport
   const router = useRouter()
   const navigate = useNavigate({ from: '/' })
   const container = useRef<HTMLDivElement>(null)
@@ -113,7 +113,7 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
         pin = document.createElement('a')
         pin.className = 'listing-pin'
         pin.href = router.buildLocation({ to: '/listings/$id', params: { id: feature.id },
-          search: { ...dates, fromDiscovery: true, area: viewport === initialViewport ? undefined : viewport } }).href
+          search: { ...applied, fromDiscovery: true } }).href
         const title = feature.title ?? 'Rental'
         pin.setAttribute('aria-label', title)
         pin.title = title
@@ -121,7 +121,7 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
       return new Marker({ element: pin }).setLngLat([feature.longitude, feature.latitude]).addTo(instance)
     })
     return () => markers.forEach(marker => marker.remove())
-  }, [dates, features, overview, router, viewport])
+  }, [applied, features, overview, router])
 
   useEffect(() => {
     const instance = map.current
@@ -133,7 +133,7 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
     <Box className="map-panel">
       <div className="discovery-map" ref={container} aria-label="Rental map" />
       <Group gap="sm" mt="sm">
-        {mapReady && !dates && <Button variant="default" size="sm" aria-pressed={overview}
+        {mapReady && !hasFilters(applied) && <Button variant="default" size="sm" aria-pressed={overview}
           onClick={() => setOverview(!overview)}>City overview</Button>}
         <Text size="xs" c="var(--muted)">Map detail is limited to parts of Warsaw.</Text>
       </Group>

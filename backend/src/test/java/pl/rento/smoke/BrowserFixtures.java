@@ -39,8 +39,13 @@ final class BrowserFixtures implements AutoCloseable {
     }
 
     String publishedMapPin(String title) {
+        return publishedMapPin(title, 2, 250);
+    }
+
+    String publishedMapPin(String title, int maxGuests, int nightlyRatePln) {
         String id = requestAs(owner()).contentType(JSON).body(Map.of(
-                "title", title, "longitude", 21.071, "latitude", 52.211, "nightlyRatePln", 250))
+                "title", title, "longitude", 21.071, "latitude", 52.211,
+                "maxGuests", maxGuests, "nightlyRatePln", nightlyRatePln))
                 .post("/api/owner/listings").then().statusCode(201).extract().path("id");
         listings.add(id);
         deployment.setPublication(owner(), id, true).then().statusCode(200);

@@ -63,7 +63,9 @@ final class ListingSearchStub implements AutoCloseable {
 
     void delaySecondPage(boolean withMap) {
         route = (id, url) -> {
-            if (url.contains("checkIn=")) {
+            if (url.contains("minGuests=4")) {
+                respond(id, listing("Group rental", false));
+            } else if (url.contains("checkIn=")) {
                 respond(id, listing("Dated viewport listing", false));
             } else if (url.contains("cursor=page-two")) {
                 if (!held.complete(id)) respond(id, listing("Obsolete card page", false));
@@ -145,7 +147,8 @@ final class ListingSearchStub implements AutoCloseable {
     private Reply listing(String title, boolean more) {
         var id = UUID.nameUUIDFromBytes(title.getBytes(UTF_8));
         return new Reply(200, """
-                {"listings":[{"id":"%1$s","title":"%2$s","longitude":21.025,"latitude":52.23,"price":null}],
+                {"listings":[{"id":"%1$s","title":"%2$s","longitude":21.025,"latitude":52.23,
+                  "maxGuests":4,"coverPhoto":null,"price":null}],
                  "truncated":%3$b,"total":%4$d,"nextCursor":%5$s,
                  "features":[{"id":"%1$s","kind":"point","count":1,"title":"%2$s","longitude":21.025,"latitude":52.23}]}
                 """.formatted(id, title, more, more ? 101 : 1, more ? "\"page-two\"" : "null"));
