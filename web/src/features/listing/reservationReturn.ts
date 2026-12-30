@@ -1,9 +1,8 @@
 import type { components } from '../../api.generated'
-import { readArea, type Viewport } from '../discovery/discoverySearch'
+import { listingSearch, type ListingSearch } from './listingSearch'
 
 const key = 'rento-reservation-return'
-type SearchContext = { area?: Viewport; fromDiscovery?: boolean }
-type ReservationReturn = components['schemas']['StayDates'] & SearchContext & { listingId: string; createdAt: number }
+type SearchContext = Pick<ListingSearch, 'area' | 'fromDiscovery'>
 
 export function rememberReservation(listingId: string, dates: components['schemas']['StayDates'], context: SearchContext) {
   try {
@@ -13,18 +12,17 @@ export function rememberReservation(listingId: string, dates: components['schema
   }
 }
 
-export function takeReservation(): ReservationReturn | undefined {
+export function takeReservation() {
   try {
     const raw = sessionStorage.getItem(key)
     sessionStorage.removeItem(key)
     if (!raw) return
-    const saved: Partial<ReservationReturn> = JSON.parse(raw)
-    if (typeof saved.listingId !== 'string'
-        || typeof saved.checkIn !== 'string' || typeof saved.checkOut !== 'string'
-        || typeof saved.createdAt !== 'number'
-        || Date.now() - saved.createdAt > 15 * 60_000) return
-    return { listingId: saved.listingId, checkIn: saved.checkIn, checkOut: saved.checkOut,
-      area: readArea(saved.area), fromDiscovery: saved.fromDiscovery === true || undefined, createdAt: saved.createdAt }
+    const saved: Record<string, unknown> = JSON.parse(raw)
+    if (typeof saved.listingId !== 'string' || typeof saved.createdAt !== 'number') return
+    const age = Date.now() - saved.createdAt
+    if (age < 0 || age > 15 * 60_000) return
+    const search = listingSearch(saved)
+    if (search.checkIn && search.checkOut) return { listingId: saved.listingId, search }
   } catch {
     return undefined
   }

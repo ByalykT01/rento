@@ -1,7 +1,7 @@
 import { isAuthError } from '../../api'
 import { Alert, Anchor, Badge, Button, Divider, Group, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { StayDateInput } from '../../StayDateInput'
-import type { DiscoverySearch } from '../discovery/discoverySearch'
+import type { ListingSearch } from './listingSearch'
 import { propertyDay } from '../../propertyDay'
 import { pickerDate, validStayDates } from '../../stayDates'
 import { formatGrosz, formatExpiry } from '../../stayFormatting'
@@ -12,12 +12,13 @@ import { pricingErrors, ReservationError, useStayPricing } from './useStayPricin
 import { rememberReservation } from './reservationReturn'
 import type { components } from '../../api.generated'
 
-type StayEstimateProps = DiscoverySearch & { id: string; fromDiscovery?: boolean }
+type StayEstimateProps = { id: string; search: ListingSearch }
 
 type Estimate = components['schemas']['StayPrice']
 type Hold = components['schemas']['Hold']
 
-export function StayEstimate({ id, checkIn, checkOut, area, fromDiscovery }: StayEstimateProps) {
+export function StayEstimate({ id, search }: StayEstimateProps) {
+  const { checkIn, checkOut, area, fromDiscovery } = search
   const navigate = useNavigate({ from: '/listings/$id' })
   const dates = validStayDates(checkIn, checkOut)
   const [formState, setFormState] = useState<'applied' | 'editing' | 'invalid'>(

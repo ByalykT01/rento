@@ -51,6 +51,17 @@ it('uses the displayed rental for estimates and quotes even with a conflicting q
   expect(api.issueQuote).toHaveBeenCalledWith('flat', dates)
 })
 
+it('keeps a way back to the original search while retrying rental details', async () => {
+  vi.mocked(api.listing).mockRejectedValue(new Error('Offline'))
+  openListing({ ...dates, id: 'wrong', fromDiscovery: 'true' })
+  await screen.findByText('Loading rental…')
+  const back = screen.getByRole('link', { name: 'Back to search results' })
+  const params = new URL(back.getAttribute('href')!, location.href).searchParams
+  expect(JSON.parse(params.get('area')!)).toEqual(area)
+  params.delete('area')
+  expect(Object.fromEntries(params)).toEqual(dates)
+})
+
 it('rejects a same-day checkout before requesting an estimate', async () => {
   openListing({ ...dates, checkOut: dates.checkIn })
   await screen.findByText(/Choose check-in today or later/)
@@ -74,16 +85,23 @@ it('retries an unconfirmed hold with the same quote across a year boundary', asy
 
 it('consumes a sign-in return once and preserves the original search area', () => {
   rememberReservation('flat', dates, { area })
-  expect(takeReservation()).toMatchObject({ listingId: 'flat', ...dates, area })
+  expect(takeReservation()).toMatchObject({ listingId: 'flat', search: { ...dates, area } })
+  expect(takeReservation()).toBeUndefined()
+})
+
+it.each([-16, 1])('discards a sign-in return created %i minutes from now', minutes => {
+  const now = Date.now()
+  vi.spyOn(Date, 'now').mockReturnValueOnce(now + minutes * 60_000).mockReturnValue(now)
+  rememberReservation('flat', dates, { area })
   expect(takeReservation()).toBeUndefined()
 })
 
 it('discards an invalid saved viewport independently of valid dates', () => {
   rememberReservation('flat', dates, { area: { ...area, west: 25 } })
-  expect(takeReservation()).toMatchObject({ listingId: 'flat', ...dates, area: undefined })
+  expect(takeReservation()).toMatchObject({ listingId: 'flat', search: { ...dates, area: undefined } })
 })
 
 it('preserves the mobile discovery origin through sign-in without a map area', () => {
   rememberReservation('flat', dates, { fromDiscovery: true })
-  expect(takeReservation()).toMatchObject({ listingId: 'flat', ...dates, fromDiscovery: true })
+  expect(takeReservation()).toMatchObject({ listingId: 'flat', search: { ...dates, fromDiscovery: true } })
 })

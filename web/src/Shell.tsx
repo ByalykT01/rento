@@ -1,6 +1,7 @@
 import { Anchor, AppShell, Container, Group, Text } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { Link, Outlet, useNavigate } from '@tanstack/react-router'
+import { HeadContent, Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useDidUpdate } from '@mantine/hooks'
 import { useEffect, useState } from 'react'
 import { Loading, PageError } from './PageState'
 import { useSession } from './session'
@@ -8,8 +9,14 @@ import { takeCheckout } from './features/trips/checkoutReturn'
 import { takeReservation } from './features/listing/reservationReturn'
 
 export function Shell() {
+  return <><HeadContent /><SessionShell /></>
+}
+
+function SessionShell() {
   const session = useSession()
   const navigate = useNavigate()
+  const path = useRouterState({ select: state => state.resolvedLocation?.pathname ?? state.location.pathname })
+  useDidUpdate(() => document.getElementById('main-content')?.focus({ preventScroll: true }), [path])
   const renterSession = session.data?.renter
   const ownerSession = session.data?.owner
   useEffect(() => {
@@ -25,8 +32,7 @@ export function Shell() {
     }
     if (pending && renterSession && typeof renterSession === 'object' && window.location.pathname === '/') {
       void navigate({ to: '/listings/$id', params: { id: pending.listingId },
-        search: { checkIn: pending.checkIn, checkOut: pending.checkOut, area: pending.area,
-          fromDiscovery: pending.fromDiscovery }, replace: true })
+        search: pending.search, replace: true })
     }
   }, [renterSession, ownerSession, navigate])
   if (session.isPending) return <Loading />
@@ -40,6 +46,7 @@ export function Shell() {
 
   return (
     <AppShell mode="static" header={{ height: 'auto' }} className="app-shell" style={{ visibility: session.isFetching ? 'hidden' : 'visible' }}>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <AppShell.Header className="site-header" h="auto" pos="static">
         <Container fluid className="site-container" px={0}>
           <Group className="site-bar" gap="lg">
@@ -57,7 +64,7 @@ export function Shell() {
           </Group>
         </Container>
       </AppShell.Header>
-      <AppShell.Main>
+      <AppShell.Main id="main-content" tabIndex={-1}>
         <Workspace key={JSON.stringify([role, username])} />
       </AppShell.Main>
     </AppShell>
