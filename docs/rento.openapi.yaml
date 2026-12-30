@@ -680,6 +680,28 @@ paths:
         '401': { $ref: '#/components/responses/Error401' }
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
+  /api/owner/calendar:
+    get:
+      operationId: ownerCalendar
+      summary: Read one month of availability across the signed-in owner's listings
+      description: Returns complete ranges overlapping the month and confirmed departures on its first day. Checkout never occupies a night. Temporary unavailability includes active holds and pending captures.
+      security:
+        - session: []
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema: { type: string, pattern: '^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$' }
+          example: '2035-06'
+      responses:
+        '200':
+          description: Listings including those without unavailable nights
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/ListingMonth' } }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
   /api/owner/listings/{id}/bookings:
     parameters:
       - $ref: '#/components/parameters/id'
@@ -1202,6 +1224,34 @@ components:
       properties:
         published: { type: boolean }
         expectedRevision: { $ref: '#/components/schemas/ListingRevision' }
+    ListingMonth:
+      type: object
+      required: [listingId, title, status, entries]
+      properties:
+        listingId: { type: string, format: uuid }
+        title: { type: string }
+        status: { enum: [DRAFT, PUBLISHED] }
+        entries:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/StayDates'
+              - oneOf:
+                  - type: object
+                    required: [kind, blockId]
+                    properties:
+                      kind: { const: BLOCK }
+                      blockId: { type: string, format: uuid }
+                  - type: object
+                    required: [kind, currency, totalGrosz]
+                    properties:
+                      kind: { const: CONFIRMED }
+                      currency: { const: PLN }
+                      totalGrosz: { type: integer, minimum: 1 }
+                  - type: object
+                    required: [kind]
+                    properties:
+                      kind: { const: TEMPORARY }
     CalendarBlock:
       allOf:
         - $ref: '#/components/schemas/StayDates'

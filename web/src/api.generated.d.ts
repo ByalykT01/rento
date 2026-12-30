@@ -475,6 +475,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/owner/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one month of availability across the signed-in owner's listings
+         * @description Returns complete ranges overlapping the month and confirmed departures on its first day. Checkout never occupies a night. Temporary unavailability includes active holds and pending captures.
+         */
+        get: operations["ownerCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/owner/listings/{id}/bookings": {
         parameters: {
             query?: never;
@@ -832,6 +852,28 @@ export interface components {
         Publication: {
             published: boolean;
             expectedRevision: components["schemas"]["ListingRevision"];
+        };
+        ListingMonth: {
+            /** Format: uuid */
+            listingId: string;
+            title: string;
+            /** @enum {unknown} */
+            status: "DRAFT" | "PUBLISHED";
+            entries: (components["schemas"]["StayDates"] & ({
+                /** @constant */
+                kind: "BLOCK";
+                /** Format: uuid */
+                blockId: string;
+            } | {
+                /** @constant */
+                kind: "CONFIRMED";
+                /** @constant */
+                currency: "PLN";
+                totalGrosz: number;
+            } | {
+                /** @constant */
+                kind: "TEMPORARY";
+            }))[];
         };
         CalendarBlock: components["schemas"]["StayDates"] & {
             /** Format: uuid */
@@ -1939,6 +1981,32 @@ export interface operations {
             401: components["responses"]["Error401"];
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
+        };
+    };
+    ownerCalendar: {
+        parameters: {
+            query: {
+                /** @example 2035-06 */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Listings including those without unavailable nights */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingMonth"][];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
         };
     };
     listConfirmedStays: {
