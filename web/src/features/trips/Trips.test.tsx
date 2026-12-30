@@ -59,6 +59,29 @@ it('recovers the booking after a lost payment response without paying twice', as
   expect(screen.queryByText(/Payment could not be verified/)).toBeNull()
 })
 
+it('keeps stale holds out of checkout until bookings can be verified again', async () => {
+  const otherHold = { ...hold, quoteId: 'other', checkoutMode: 'PROVIDER' as const }
+  vi.mocked(api.holds).mockResolvedValue(response([hold, otherHold]))
+  const bookings = vi.mocked(api.bookings).mockResolvedValue(response([booking]))
+  vi.spyOn(api, 'paymentAttempt').mockResolvedValue(response({
+    bookingId: otherHold.quoteId, status: 'AWAITING_AUTHORIZATION', currency: 'PLN',
+    totalGrosz: stay.totalGrosz, checkoutUrl: 'https://example.com/checkout',
+  }))
+  const user = openTrips()
+  await screen.findByText('Confirmed')
+  await screen.findByRole('link', { name: 'Continue to payment' })
+  bookings.mockResolvedValue(response([], 403))
+  await user.click(screen.getByText('Refresh trips'))
+  await screen.findByText(/Could not load your bookings/)
+  expect(screen.queryByText('Pay with demo funds')).toBeNull()
+  expect(screen.queryByText('Continue to payment')).toBeNull()
+
+  bookings.mockResolvedValue(response([booking]))
+  await user.click(screen.getByText('Refresh trips'))
+  await screen.findByRole('link', { name: 'Continue to payment' })
+  expect(screen.queryByText('Pay with demo funds')).toBeNull()
+})
+
 it('checks the provider result after returning to an expired hold', async () => {
   rememberCheckout(renter.username, id)
   const attempt = vi.spyOn(api, 'paymentAttempt').mockResolvedValue(response({

@@ -29,10 +29,11 @@ export function useTrips(session: RenterSession, selectedHold?: string) {
     refetchInterval: query => !isTripAuthError(query.state.error)
       && query.state.data?.some(row => row.status === 'CAPTURE_PENDING' || row.refund?.status === 'PENDING') ? 1000 : false,
   })
-  const allBookings = bookings.isSuccess ? bookings.data : []
+  const allBookings = isTripAuthError(bookings.error) ? [] : bookings.data ?? []
   // The two endpoints can return snapshots from either side of payment acceptance.
   const bookedIds = new Set(allBookings.map(booking => booking.id))
-  const visibleHolds = holds.isSuccess ? holds.data.filter(hold =>
+  // A stale hold is only payable once the bookings read has succeeded.
+  const visibleHolds = holds.isSuccess && bookings.isSuccess ? holds.data.filter(hold =>
     !bookedIds.has(hold.quoteId) && (!selectedHold || hold.quoteId === selectedHold)) : []
   const selectedBooking = allBookings.find(booking => booking.id === selectedHold)
   // A disappearing hold may have become a booking while the attempt observer was unmounted.
@@ -102,7 +103,7 @@ export function useTrips(session: RenterSession, selectedHold?: string) {
 
   const cancellationFailed = cancellation.isError &&
     !allBookings.some(row => row.id === cancellation.variables && row.status === 'CANCELLED')
-  const checkoutFailed = checkout.isError && !bookedIds.has(checkout.variables.id) &&
+  const checkoutFailed = bookings.isSuccess && checkout.isError && !bookedIds.has(checkout.variables.id) &&
     (!selectedHold || selectedHold === checkout.variables.id)
   const today = propertyDay()
   const otherBookings = allBookings.filter(booking => booking.id !== selectedBooking?.id)
