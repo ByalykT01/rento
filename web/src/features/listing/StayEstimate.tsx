@@ -99,7 +99,7 @@ export function StayEstimate({ id, search }: StayEstimateProps) {
                   <Button variant="light" size="sm" onClick={() => void estimate.refetch()}>Check availability again</Button>
                 </Stack>
               </Alert>
-              : !currentQuote && <PriceSummary price={estimate.data} label="Estimated total" />)}
+              : !currentQuote && <PriceSummary price={estimate.data} checkIn={dates.checkIn} label="Estimated total" />)}
           </Stack>}
           {hold.isError && <Alert color="red">{hold.error instanceof ReservationError
             ? hold.error.message : 'Could not confirm the hold. Check Trips or retry the same quote.'}
@@ -110,7 +110,7 @@ export function StayEstimate({ id, search }: StayEstimateProps) {
           {quote.isError && <Alert color="red">{quote.error instanceof ReservationError ? quote.error.message : 'Could not get a price quote. Try again.'}</Alert>}
           {quote.isPending && <Text role="status">Requesting a price quote…</Text>}
           {currentQuote && <Stack gap="sm" aria-live="polite">
-            <PriceSummary price={currentQuote.price} label="Quoted total" />
+            <PriceSummary price={currentQuote.price} checkIn={dates.checkIn} label="Quoted total" />
             <ExpiryNotice key={currentQuote.id} expiresAt={currentQuote.expiresAt} label="Quote expires at" />
             <Text size="sm" c="var(--muted)">Availability and price are checked when you hold the dates.</Text>
             {session && <Button type="button" loading={hold.isPending} disabled={estimate.isFetching || quote.isPending} onClick={() => hold.mutate(currentQuote)}>
@@ -130,9 +130,20 @@ export function StayEstimate({ id, search }: StayEstimateProps) {
   )
 }
 
-function PriceSummary({ price, label }: { price: Estimate; label: string }) {
+const rateDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })
+
+function PriceSummary({ price, checkIn, label }: { price: Estimate; checkIn: string; label: string }) {
+  const start = new Date(checkIn)
+  const lines = price.breakdown.map(period => {
+    const date = rateDate.format(start)
+    start.setUTCDate(start.getUTCDate() + period.nights)
+    return <Text size="sm" key={date}>
+      {price.breakdown.length > 1 && date + ' · '}
+      {formatGrosz(period.nightlyRateGrosz)} × {period.nights} {period.nights === 1 ? 'night' : 'nights'}
+    </Text>
+  })
   return <Stack gap="xs">
-    <Text size="sm">{formatGrosz(price.nightlyRateGrosz)} × {price.nights} {price.nights === 1 ? 'night' : 'nights'}</Text>
+    {lines}
     <Divider />
     <Group justify="space-between" gap="xs" align="baseline">
       <Text fw={600}>{label}</Text>

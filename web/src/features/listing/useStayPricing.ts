@@ -11,6 +11,13 @@ type Estimate = components['schemas']['StayPrice']
 type Quote = components['schemas']['Quote']
 type Hold = components['schemas']['Hold']
 
+function samePrice(a: Estimate, b: Estimate) {
+  return a.currency === b.currency && a.totalGrosz === b.totalGrosz
+    && a.breakdown.length === b.breakdown.length
+    && a.breakdown.every((rate, index) => rate.nights === b.breakdown[index].nights
+      && rate.nightlyRateGrosz === b.breakdown[index].nightlyRateGrosz)
+}
+
 export const pricingErrors: Partial<Record<number, string>> = {
   400: 'Choose check-in today or later in Warsaw and a later checkout date.',
   404: 'Rental unavailable. Choose another listing or check again.',
@@ -102,7 +109,7 @@ export function useStayPricing(id: string, dates: components['schemas']['StayDat
   const busy = quote.isPending || hold.isPending
   const canRequest = estimate.isSuccess && typeof estimate.data !== 'string'
   const quoteContradicted = !!quote.data && estimate.dataUpdatedAt > quote.submittedAt
-    && (typeof estimate.data === 'string' || (estimate.data && estimate.data.totalGrosz !== quote.data.price.totalGrosz))
+    && (typeof estimate.data === 'string' || (estimate.data && !samePrice(estimate.data, quote.data.price)))
   const currentQuote = quoteContradicted ? undefined : quote.data
   const resetQuote = quote.reset
   useEffect(() => {

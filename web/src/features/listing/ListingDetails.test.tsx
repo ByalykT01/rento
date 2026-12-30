@@ -12,7 +12,8 @@ import { rememberReservation, takeReservation } from './reservationReturn'
 
 const dates = { checkIn: '2099-12-31', checkOut: '2100-01-01' }
 const area = { west: 20.95, south: 52.17, east: 21.1, north: 52.29, zoom: 12 }
-const price = { currency: 'PLN' as const, nights: 1, nightlyRateGrosz: 25000, totalGrosz: 25000 }
+const price = { currency: 'PLN' as const, nights: 1, nightlyRateGrosz: 25000, totalGrosz: 25000,
+  breakdown: [{ nights: 1, nightlyRateGrosz: 25000 }] }
 const renter = { username: 'Ola', csrfHeader: 'X-CSRF', csrfToken: 'test-token' }
 const quote = { ...dates, listingId: 'flat', id: 'quote', price, expiresAt: '2099-12-25T10:00:00Z' }
 
@@ -41,6 +42,20 @@ function openListing(stay: Record<string, string> = dates) {
   renderWithProviders(<RouterProvider router={testRouter} />)
   return userEvent.setup()
 }
+
+it('explains each rate in the quote across the new year without displaying an average', async () => {
+  const stay = { ...dates, checkOut: '2100-01-02' }
+  const mixed = { ...price, nights: 2, nightlyRateGrosz: null, totalGrosz: 60000,
+    breakdown: [...price.breakdown, { nights: 1, nightlyRateGrosz: 35000 }] }
+  vi.mocked(api.estimateStay).mockResolvedValue(response(mixed))
+  vi.mocked(api.issueQuote).mockResolvedValue(response({ ...quote, ...stay, price: mixed }))
+  const user = openListing(stay)
+  await user.click(await screen.findByRole('button', { name: 'Get a price quote' }))
+  await screen.findByText('Quoted total')
+  expect(screen.getByText(/31 Dec 2099.*250.00/)).toBeTruthy()
+  expect(screen.getByText(/1 Jan 2100.*350.00/)).toBeTruthy()
+  expect(screen.getByText(/600.00/)).toBeTruthy()
+})
 
 it('uses the displayed rental for estimates and quotes even with a conflicting query ID', async () => {
   const user = openListing({ ...dates, id: 'wrong' })

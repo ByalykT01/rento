@@ -55,6 +55,7 @@ it.each([dates, {}])('returns to mobile results without opening the map for %j',
   }))
   vi.spyOn(api, 'estimateStay').mockResolvedValue(response({
     nights: 2, currency: 'PLN', nightlyRateGrosz: 25000, totalGrosz: 50000,
+    breakdown: [{ nights: 2, nightlyRateGrosz: 25000 }],
   }))
   const user = openSearch(stay, null)
   await user.click(await screen.findByRole('link', { name: 'Garden flat' }))

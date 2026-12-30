@@ -59,7 +59,8 @@ function RentalCard({ listing, applied }: { listing: Props['listings'][number]; 
           ? `Up to ${maxGuests} ${maxGuests === 1 ? 'guest' : 'guests'}` : 'Capacity not listed'}</Text>
         {price && <div className="rental-price">
           <strong>{formatGrosz(price.totalGrosz)}</strong> for {price.nights} {price.nights === 1 ? 'night' : 'nights'}
-          {price.nights > 1 && <span>{formatGrosz(price.nightlyRateGrosz)} / night</span>}
+          {price.nights > 1 && <span>{price.nightlyRateGrosz == null
+            ? 'Nightly rates vary' : formatGrosz(price.nightlyRateGrosz) + ' / night'}</span>}
         </div>}
       </div>
     </li>
