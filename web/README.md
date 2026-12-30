@@ -29,6 +29,20 @@ The route owns the selected conversation in the URL. A reload, a shared link and
   Library with real providers for interactions, and Selenide for browser,
   server and cross-tab behavior. Put DOM selectors in the Java page object.
 
+## Mantine styles
+
+`src/mantine.css` loads the shared core styles before the shell. When adding
+a component or upgrading Mantine, check its [CSS dependencies and import
+order](https://mantine.dev/styles/css-files-list/). Keep globals first and
+base components before their dependents. For example, `Button` needs
+`UnstyledButton`. Keep the dates stylesheet with `StayDateInput` so routes
+without a calendar can skip it.
+
+Vite bundles the local imports at build time and [loads route CSS with the
+corresponding JavaScript](https://vite.dev/guide/features.html#css-code-splitting).
+Check the production build with a fresh page load. Open affected dialogs,
+popovers and calendars and check keyboard focus as well as the initial view.
+
 ## Rollout
 
 | Step | Scope | Behavior to protect before moving on |
@@ -53,6 +67,13 @@ the signed-in workspace. The server checks ownership on each operation.
 - Publication has two states. Unpublishing returns a listing to draft.
   Saving and publishing are separate actions. Only a public pin is required
   for publication once the draft exists.
+- Send the revision the owner reviewed as `expectedRevision` when editing
+  or changing publication. Rate edits and photo changes also advance it.
+  Keep the original revision while the editor is open. If a refresh or a
+  `listing-changed` conflict reveals newer data, offer comparison and require
+  an explicit save after review. Treat the address and pin as one edit.
+  Deploy the API and web build together with migration V32. Older tabs must
+  reload before editing or publishing because the API requires the revision.
 - The server derives an approximate public pin from an exact one. Never
   populate public fields with private coordinates. An empty private location
   object clears the saved address. Omitting it preserves the address.
@@ -81,6 +102,8 @@ Keep the stay dates and area together when returning to search. The listing
 and discovery forms share the Warsaw date rules in `src/stayDates.ts`.
 
 The trips route reconciles holds and bookings by quote ID after checkout.
+Wait for both reads on entry before offering payment. A failed refresh can
+leave earlier data in the query cache, including during automatic retries.
 The provider return selects a hold for the same renter. Read payment status
 from the server before offering another payment. Past bookings retain their
 summary. Only current and upcoming confirmed stays can reveal the address.
@@ -95,8 +118,13 @@ Run `npm run build` for a deployable frontend. The Docker build runs frontend
 tests alongside its other checks. For live messaging changes also run
 `MessagingBrowserSmokeIT` against the rebuilt deployment.
 For discovery run `npm test -- src/features/discovery` and
-`BrowserDiscoverySmokeIT` against the rebuilt deployment.
+`BrowserDiscoverySmokeIT` against the rebuilt deployment. The browser tests
+expect the [sample listings](../dev/fixtures/afterMigrate__discovery_listings.sql)
+that local Compose loads through Flyway. When starting the backend directly
+from the repository root with a disposable test database, include
+`--spring.flyway.locations=classpath:db/migration,filesystem:dev/fixtures`.
 For owner changes run `npm test -- src/features/owner` and use
+`OwnerDraftSmokeIT` for conflicting edits across tabs or
 `OwnerPhotosSmokeIT` for the live photo and publication flow.
 For listing and checkout changes run `npm test -- src/features/listing src/features/trips`
 and use `ReservationBrowserSmokeIT` for the live sign-in, quote and booking flows.
