@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import time
+from datetime import date, timedelta
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -29,10 +30,12 @@ def main():
     options = parser.parse_args()
     if options.requests <= 0:
         parser.error("--requests must be positive")
-    sample(options.origin, "sparse", dict(west=21.500, south=52.22, east=21.502, north=52.24),
-           options.requests)
-    sample(options.origin, "dense", dict(west=21.59, south=52.22, east=21.62, north=52.24),
-           options.requests)
+    arrival = date.today() + timedelta(days=30)
+    stay = dict(checkIn=arrival, checkOut=arrival + timedelta(days=2), minGuests=4, maxTotalGrosz=50002)
+    for label, west, east in [("sparse", 21.500, 21.502), ("dense", 21.59, 21.62)]:
+        bounds = dict(west=west, south=52.22, east=east, north=52.24)
+        sample(options.origin, label, bounds, options.requests)
+        sample(options.origin, label + " filtered", {**bounds, **stay}, options.requests)
 
 
 if __name__ == "__main__":
