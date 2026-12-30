@@ -518,6 +518,7 @@ paths:
     put:
       operationId: editListing
       summary: Edit a listing draft
+      description: Submit the revision shown when editing began. After a conflict, review the latest listing before resubmitting.
       security:
         - session: []
           csrf: []
@@ -525,7 +526,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ListingDraft' }
+            schema: { $ref: '#/components/schemas/ListingEdit' }
       responses:
         '200':
           description: Edit a listing draft
@@ -537,7 +538,7 @@ paths:
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
         '409':
-          description: The private address or pin is in use by an active booking.
+          description: The private address or pin is in use, or the listing has changed (problem type https://github.com/ByalykT01/rento#listing-changed).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -547,6 +548,7 @@ paths:
     put:
       operationId: setPublication
       summary: Publish or unpublish a listing
+      description: Publish or withdraw the reviewed revision, including its photos.
       security:
         - session: []
           csrf: []
@@ -565,7 +567,11 @@ paths:
         '401': { $ref: '#/components/responses/Error401' }
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
-        '409': { $ref: '#/components/responses/Error409' }
+        '409':
+          description: The pin is missing or the listing has changed (problem type https://github.com/ByalykT01/rento#listing-changed).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /api/owner/listings/{id}/photos:
     parameters:
       - $ref: '#/components/parameters/id'
@@ -1146,13 +1152,26 @@ components:
             - $ref: '#/components/schemas/PrivateLocation'
             - { type: object, maxProperties: 0 }
             - { type: 'null' }
+    ListingRevision:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Owner revision covering listing details, nightly rate, photos and publication. Read it again after changing photos.
+    ListingEdit:
+      allOf:
+        - $ref: '#/components/schemas/ListingDraft'
+        - type: object
+          required: [expectedRevision]
+          properties:
+            expectedRevision: { $ref: '#/components/schemas/ListingRevision' }
     OwnerListing:
       allOf:
         - $ref: '#/components/schemas/ListingDraft'
         - type: object
-          required: [id, status, description, maxGuests, longitude, latitude, nightlyRatePln, privateLocation]
+          required: [id, revision, status, description, maxGuests, longitude, latitude, nightlyRatePln, privateLocation]
           properties:
             id: { type: string, format: uuid }
+            revision: { $ref: '#/components/schemas/ListingRevision' }
             status: { enum: [DRAFT, PUBLISHED] }
             privateLocation:
               oneOf:
@@ -1160,9 +1179,10 @@ components:
                 - { type: 'null' }
     Publication:
       type: object
-      required: [published]
+      required: [published, expectedRevision]
       properties:
         published: { type: boolean }
+        expectedRevision: { $ref: '#/components/schemas/ListingRevision' }
     CalendarBlock:
       allOf:
         - $ref: '#/components/schemas/StayDates'

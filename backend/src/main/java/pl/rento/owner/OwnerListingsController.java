@@ -4,6 +4,7 @@ import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,8 +42,8 @@ class OwnerListingsController {
     }
 
     @PutMapping("/{id}")
-    Listing edit(Principal owner, @PathVariable UUID id, @RequestBody Draft draft) {
-        return service.edit(owner.getName(), id, draft);
+    Listing edit(Principal owner, @PathVariable UUID id, @RequestBody Edit request) {
+        return service.edit(owner.getName(), id, request.draft(), request.expectedRevision());
     }
 
     @PutMapping("/{id}/publication")
@@ -50,8 +51,9 @@ class OwnerListingsController {
         if (request.published() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Publication state is required");
         }
-        return service.setPublication(owner.getName(), id, request.published());
+        return service.setPublication(owner.getName(), id, request.published(), request.expectedRevision());
     }
 
-    record Publication(Boolean published) {}
+    record Edit(@JsonUnwrapped Draft draft, Long expectedRevision) {}
+    record Publication(Boolean published, Long expectedRevision) {}
 }

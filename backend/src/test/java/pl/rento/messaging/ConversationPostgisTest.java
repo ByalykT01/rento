@@ -185,7 +185,7 @@ public class ConversationPostgisTest extends AbstractTransactionalTestNGSpringCo
 
         mvc.perform(put("/api/owner/listings/{id}/publication", listing)
                         .with(user(OWNER).roles("OWNER")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"published\":false}"))
+                        .contentType(APPLICATION_JSON).content("{\"published\":false,\"expectedRevision\":0}"))
                 .andExpect(status().isOk());
         entities.flush();
 

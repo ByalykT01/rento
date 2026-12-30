@@ -27,6 +27,11 @@ class OwnerListing {
     @Column(name = "owner_username", updatable = false)
     private String ownerUsername;
 
+    // The listing lock serializes changes to this row, its unit and its photos.
+    // An entity-only version would miss rate and photo writes in other tables.
+    @Column(nullable = false)
+    private long revision;
+
     @Column(nullable = false)
     private String title;
 
@@ -75,6 +80,8 @@ class OwnerListing {
         this.status = published ? Status.PUBLISHED : Status.DRAFT;
     }
 
+    void advanceRevision() { revision++; }
+    long getRevision() { return revision; }
     UUID getId() { return id; }
     String getTitle() { return title; }
     String getDescription() { return description; }

@@ -42,8 +42,14 @@ final class SmokeDeployment {
     }
 
     Response setPublication(Session ownerSession, String listingId, boolean published) {
-        return requestAs(ownerSession).contentType(JSON).body(Map.of("published", published))
+        return requestAs(ownerSession).contentType(JSON).body(Map.of(
+                        "published", published, "expectedRevision", listingRevision(ownerSession, listingId)))
                 .put("/api/owner/listings/{id}/publication", listingId);
+    }
+
+    long listingRevision(Session ownerSession, String listingId) {
+        return requestAs(ownerSession).get("/api/owner/listings").then().statusCode(200)
+                .extract().jsonPath().param("listingId", listingId).getLong("find { it.id == listingId }.revision");
     }
 
     Session signIn(DemoAccount account) {

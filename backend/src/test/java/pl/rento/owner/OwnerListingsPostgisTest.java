@@ -38,6 +38,33 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
     @Autowired JdbcClient jdbc;
 
     @Test(groups = {"integration", "regression"})
+    public void staleTitleEditAndPublicationCannotDiscardANewRate() throws Exception {
+        UUID id = createDraft(DRAFT);
+        edit(id, DRAFT.replace("250.25", "300"), 0).andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value(1));
+        entities.flush();
+        entities.clear();
+
+        edit(id, DRAFT.replace("Old Town studio", "New title"), 0)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("https://github.com/ByalykT01/rento#listing-changed"));
+        changePublication(id, true, 0).andExpect(status().isConflict());
+        changePublication(id, true, 1).andExpect(status().isOk())
+                .andExpect(jsonPath("$.nightlyRatePln").value(300))
+                .andExpect(jsonPath("$.title").value("Old Town studio"));
+        changePublication(id, false, 2).andExpect(status().isOk());
+        edit(id, DRAFT, 1).andExpect(status().isConflict());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void editingWithoutARevisionCannotOverwriteADraft() throws Exception {
+        UUID id = createDraft(DRAFT);
+        mvc.perform(put("/api/owner/listings/{id}", id).with(user(OWNER).roles("OWNER")).with(csrf())
+                        .contentType(APPLICATION_JSON).content(DRAFT))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void draftCannotChangePrivateLocationWhileHeld() throws Exception {
         UUID listingId = createDraft(DRAFT);
         UUID hold = UUID.randomUUID();
@@ -54,7 +81,7 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
 
         mvc.perform(put("/api/owner/listings/{id}", listingId).with(user(OWNER).roles("OWNER")).with(csrf())
                         .contentType(APPLICATION_JSON).content("""
-                                {"title":"Studio","privateLocation":{"address":"Fictional 2","longitude":21,"latitude":52}}
+                                {"title":"Studio","expectedRevision":0,"privateLocation":{"address":"Fictional 2","longitude":21,"latitude":52}}
                                 """))
                 .andExpect(status().isConflict());
     }
@@ -64,7 +91,7 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
         UUID listingId = createDraft(DRAFT);
         mvc.perform(get("/api/listings/{id}", listingId)).andExpect(status().isNotFound());
 
-        changePublication(listingId, true).andExpect(status().isOk())
+        changePublication(listingId, true, 0).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PUBLISHED"));
         entities.flush();
         mvc.perform(get("/api/listings/{id}", listingId)).andExpect(status().isOk())
@@ -72,7 +99,7 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
                 .andExpect(jsonPath("$.description").value("Near the square"))
                 .andExpect(jsonPath("$.maxGuests").value(2));
 
-        changePublication(listingId, false).andExpect(status().isOk())
+        changePublication(listingId, false, 1).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DRAFT"));
         entities.flush();
         mvc.perform(get("/api/listings/{id}", listingId)).andExpect(status().isNotFound());
@@ -84,7 +111,7 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
                 {"title":"Studio without a location"}
                 """);
 
-        changePublication(listingId, true)
+        changePublication(listingId, true, 0)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("A public location is required to publish"));
     }
@@ -96,16 +123,14 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
                 {"title":"Renamed studio","longitude":21.013,"latitude":52.249,"nightlyRatePln":275.75}
                 """;
 
-        mvc.perform(put("/api/owner/listings/{id}", listingId).with(user(OWNER).roles("OWNER")).with(csrf())
-                        .contentType(APPLICATION_JSON).content(updatedDraft))
+        edit(listingId, updatedDraft, 0)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Renamed studio"))
                 .andExpect(jsonPath("$.nightlyRatePln").value(275.75));
-        changePublication(listingId, true).andExpect(status().isOk());
+        changePublication(listingId, true, 1).andExpect(status().isOk());
         entities.flush();
 
-        mvc.perform(put("/api/owner/listings/{id}", listingId).with(user(OWNER).roles("OWNER")).with(csrf())
-                        .contentType(APPLICATION_JSON).content(DRAFT))
+        edit(listingId, DRAFT, 2)
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/listings/{id}", listingId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Renamed studio"));
@@ -130,17 +155,17 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
         mvc.perform(put("/api/owner/listings/{id}/publication", listingId)
                         .with(user("other-owner").roles("OWNER")).with(csrf())
                         .contentType(APPLICATION_JSON).content("""
-                                {"published":true}
+                                {"published":true,"expectedRevision":0}
                                 """))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/listings/{id}", listingId)).andExpect(status().isNotFound());
 
-        changePublication(listingId, true).andExpect(status().isOk());
+        changePublication(listingId, true, 0).andExpect(status().isOk());
         entities.flush();
         mvc.perform(put("/api/owner/listings/{id}/publication", listingId)
                         .with(user("other-owner").roles("OWNER")).with(csrf())
                         .contentType(APPLICATION_JSON).content("""
-                                {"published":false}
+                                {"published":false,"expectedRevision":0}
                                 """))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/listings/{id}", listingId)).andExpect(status().isOk());
@@ -155,11 +180,17 @@ public class OwnerListingsPostgisTest extends AbstractTransactionalTestNGSpringC
         return UUID.fromString(JsonPath.read(response, "$.id"));
     }
 
-    private ResultActions changePublication(UUID listingId, boolean published) throws Exception {
+    private ResultActions edit(UUID listingId, String draft, long revision) throws Exception {
+        String payload = JsonPath.parse(draft).put("$", "expectedRevision", revision).jsonString();
+        return mvc.perform(put("/api/owner/listings/{id}", listingId)
+                .with(user(OWNER).roles("OWNER")).with(csrf()).contentType(APPLICATION_JSON).content(payload));
+    }
+
+    private ResultActions changePublication(UUID listingId, boolean published, long revision) throws Exception {
         return mvc.perform(put("/api/owner/listings/{id}/publication", listingId)
                 .with(user(OWNER).roles("OWNER")).with(csrf()).contentType(APPLICATION_JSON)
                 .content("""
-                        {"published":%s}
-                        """.formatted(published)));
+                        {"published":%s,"expectedRevision":%d}
+                        """.formatted(published, revision)));
     }
 }

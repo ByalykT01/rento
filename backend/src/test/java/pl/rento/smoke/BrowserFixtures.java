@@ -54,6 +54,7 @@ final class BrowserFixtures implements AutoCloseable {
     void changePublishedNightlyRate(String listing, String title, String address, int nightlyRatePln) {
         unpublish(listing);
         requestAs(owner()).contentType(JSON).body(Map.of("title", title, "nightlyRatePln", nightlyRatePln,
+                        "expectedRevision", deployment.listingRevision(owner(), listing),
                         "privateLocation", Map.of("address", address, "longitude", 21.013, "latitude", 52.249)))
                 .put("/api/owner/listings/{id}", listing).then().statusCode(200);
         deployment.setPublication(owner(), listing, true).then().statusCode(200);

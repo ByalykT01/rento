@@ -87,6 +87,7 @@ public class ComposeSmokeIT extends ApiSmokeScenario {
         request().get("/api/listings/{id}", id).then().statusCode(404);
 
         var moved = requestAs(owner).contentType(JSON).body(Map.of("title", "Moved overview listing",
+                "expectedRevision", deployment.listingRevision(owner, id),
                 "longitude", eastPoint, "latitude", latitude)).put("/api/owner/listings/{id}", id);
         assertJsonResponse(moved, "/api/owner/listings/{id}", "put", 200);
         setPublication(owner, id, true);

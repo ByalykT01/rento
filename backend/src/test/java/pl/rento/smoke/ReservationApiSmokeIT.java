@@ -161,7 +161,7 @@ public class ReservationApiSmokeIT extends ApiSmokeScenario {
         setPublication(owner, listingId, false);
         var updated = requestAs(owner).contentType(JSON).body(Map.of(
                         "title", "Price change smoke listing", "longitude", 21.013, "latitude", 52.249,
-                        "nightlyRatePln", 300))
+                        "nightlyRatePln", 300, "expectedRevision", deployment.listingRevision(owner, listingId)))
                 .put("/api/owner/listings/{id}", listingId);
         assertJsonResponse(updated, "/api/owner/listings/{id}", "put", 200);
 

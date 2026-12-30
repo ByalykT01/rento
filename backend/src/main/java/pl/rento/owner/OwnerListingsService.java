@@ -1,6 +1,7 @@
 package pl.rento.owner;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -12,9 +13,11 @@ import org.locationtech.jts.geom.PrecisionModel;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.ErrorResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -48,11 +51,12 @@ class OwnerListingsService {
     }
 
     @Transactional
-    public Listing edit(String owner, UUID id, Draft draft) {
+    public Listing edit(String owner, UUID id, Draft draft, Long expectedRevision) {
+        OwnerListing listing = lockRevision(owner, id, expectedRevision);
+        if (listing.getStatus() != OwnerListing.Status.DRAFT) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Draft unavailable");
+        }
         Draft validated = draft.validated();
-        OwnerListing listing = listings.findByIdAndOwnerUsername(id, owner)
-                .filter(row -> row.getStatus() == OwnerListing.Status.DRAFT)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Draft unavailable"));
         var current = Listing.from(listing).privateLocation();
         var requested = validated.privateLocation();
         if (requested != null) {
@@ -62,7 +66,24 @@ class OwnerListingsService {
             }
         }
         validated.applyTo(listing);
+        listing.advanceRevision();
         return Listing.from(listing);
+    }
+
+    private OwnerListing lockRevision(String owner, UUID id, Long expectedRevision) {
+        if (expectedRevision == null || expectedRevision < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected listing revision is required");
+        }
+        OwnerListing listing = listings.findByIdAndOwnerUsername(id, owner)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing unavailable"));
+        if (listing.getRevision() != expectedRevision) {
+            var problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                    "This listing changed. Review the latest version before trying again.");
+            problem.setType(URI.create("https://github.com/ByalykT01/rento#listing-changed"));
+            problem.setTitle("Listing changed");
+            throw new ErrorResponseException(HttpStatus.CONFLICT, problem, null);
+        }
+        return listing;
     }
 
     private boolean hasActiveStay(UUID id) {
@@ -77,15 +98,14 @@ class OwnerListingsService {
     }
 
     @Transactional
-    public Listing setPublication(String owner, UUID id, boolean published) {
-        OwnerListing listing = listings.findByIdAndOwnerUsername(id, owner)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing unavailable"));
+    public Listing setPublication(String owner, UUID id, boolean published, Long expectedRevision) {
+        OwnerListing listing = lockRevision(owner, id, expectedRevision);
         if (published && listing.getPublicLocation() == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A public location is required to publish");
         }
-        boolean changed = (listing.getStatus() == OwnerListing.Status.PUBLISHED) != published;
-        listing.setPublished(published);
-        if (changed) {
+        if ((listing.getStatus() == OwnerListing.Status.PUBLISHED) != published) {
+            listing.setPublished(published);
+            listing.advanceRevision();
             events.publishEvent(new ListingPublicationChanged());
         }
         return Listing.from(listing);
@@ -164,13 +184,13 @@ class OwnerListingsService {
         return (Math.min(Math.floor(coordinate * 200), limit * 200 - 1) + 0.5) / 200;
     }
 
-    record Listing(UUID id, String title, String description, Integer maxGuests, OwnerListing.Status status,
+    record Listing(UUID id, long revision, String title, String description, Integer maxGuests, OwnerListing.Status status,
                    Double longitude, Double latitude, BigDecimal nightlyRatePln, PrivateLocation privateLocation) {
         static Listing from(OwnerListing listing) {
             Point location = listing.getPublicLocation();
             Point exact = listing.getExactLocation();
             Integer rate = listing.getUnit().getNightlyRateGrosz();
-            return new Listing(listing.getId(), listing.getTitle(), listing.getDescription(), listing.getMaxGuests(),
+            return new Listing(listing.getId(), listing.getRevision(), listing.getTitle(), listing.getDescription(), listing.getMaxGuests(),
                     listing.getStatus(), location == null ? null : location.getX(),
                     location == null ? null : location.getY(), rate == null ? null : BigDecimal.valueOf(rate, 2),
                     exact == null ? null : new PrivateLocation(listing.getPrivateAddress(), exact.getX(), exact.getY()));

@@ -49,7 +49,7 @@ class ListingPhotos {
 
     @Transactional
     public Upload save(UUID listing, UUID photo, String owner, PhotoProcessor.Processed image) {
-        lockDraft(listing, owner);
+        var draft = lockDraft(listing, owner);
         var existing = jdbc.sql("""
                 SELECT width, height, source_digest AS digest, image_bytes IS NOT NULL AS active
                 FROM listing_photos WHERE listing_id = ? AND id = ?
@@ -70,21 +70,31 @@ class ListingPhotos {
                 INSERT INTO listing_photos (listing_id, id, source_digest, width, height, image_bytes)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """).params(listing, photo, image.digest(), image.width(), image.height(), image.jpeg()).update();
+        draft.advanceRevision();
         return new Upload(new Photo(photo, image.width(), image.height()), true);
     }
 
     @Transactional
     public void remove(UUID listing, UUID photo, String owner) {
-        lockDraft(listing, owner);
+        var draft = lockDraft(listing, owner);
         // Keep the ID so a delayed upload retry cannot restore a removed photo.
-        int updated = jdbc.sql("UPDATE listing_photos SET image_bytes = NULL WHERE listing_id = ? AND id = ?")
+        int updated = jdbc.sql("""
+                UPDATE listing_photos SET image_bytes = NULL
+                WHERE listing_id = ? AND id = ? AND image_bytes IS NOT NULL
+                """)
                 .params(listing, photo).update();
-        if (updated == 0) throw unavailable();
+        if (updated == 1) {
+            draft.advanceRevision();
+        } else if (!jdbc.sql("SELECT EXISTS (SELECT 1 FROM listing_photos WHERE listing_id = ? AND id = ?)")
+                .params(listing, photo).query(Boolean.class).single()) {
+            throw unavailable();
+        }
     }
 
-    private void lockDraft(UUID listing, String owner) {
+    private OwnerListing lockDraft(UUID listing, String owner) {
         var owned = listings.findByIdAndOwnerUsername(listing, owner).orElseThrow(ListingPhotos::unavailable);
         if (owned.getStatus() != OwnerListing.Status.DRAFT) throw editConflict();
+        return owned;
     }
 
     private static ResponseStatusException unavailable() {

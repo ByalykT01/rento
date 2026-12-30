@@ -137,6 +137,22 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
     }
 
     @Test(groups = {"integration", "regression"})
+    public void publicationRequiresTheCurrentPhotoSetAndReplaysKeepItsRevision() throws Exception {
+        UUID listing = createListing();
+        UUID photo = UUID.randomUUID();
+        byte[] source = png();
+        upload(listing, photo, source, OWNER).andExpect(status().isCreated());
+        upload(listing, photo, source, OWNER).andExpect(status().isOk());
+        publication(listing, true, 0).andExpect(status().isConflict());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OWNER).roles("OWNER")).with(csrf()))
+                    .andExpect(status().isNoContent());
+        }
+        publication(listing, true, 1).andExpect(status().isConflict());
+        publication(listing, true, 2).andExpect(status().isOk());
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void removedPhotoCannotBeRestoredByReplayingUpload() throws Exception {
         UUID listing = createListing();
         UUID photo = UUID.randomUUID();
@@ -145,10 +161,8 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
         publish(listing, true);
         publish(listing, false);
 
-        for (int attempt = 0; attempt < 2; attempt++) {
-            mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OWNER).roles("OWNER")).with(csrf()))
-                    .andExpect(status().isNoContent());
-        }
+        mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OWNER).roles("OWNER")).with(csrf()))
+                .andExpect(status().isNoContent());
         upload(listing, photo, source, OWNER).andExpect(status().isConflict());
         publish(listing, true);
         mvc.perform(get(PUBLIC_PHOTO, listing, photo)).andExpect(status().isNotFound());
@@ -192,10 +206,15 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
     }
 
     private void publish(UUID listing, boolean published) throws Exception {
-        mvc.perform(put("/api/owner/listings/{id}/publication", listing).with(user(OWNER).roles("OWNER")).with(csrf())
-                        .contentType(APPLICATION_JSON).content("{\"published\":" + published + "}"))
-                .andExpect(status().isOk());
+        publication(listing, published, entities.find(OwnerListing.class, listing).getRevision()).andExpect(status().isOk());
         entities.flush();
+    }
+
+    private ResultActions publication(UUID listing, boolean published, long revision) throws Exception {
+        return mvc.perform(put("/api/owner/listings/{id}/publication", listing).with(user(OWNER).roles("OWNER")).with(csrf())
+                .contentType(APPLICATION_JSON).content("""
+                        {"published":%s,"expectedRevision":%d}
+                        """.formatted(published, revision)));
     }
 
     private ResultActions upload(UUID listing, UUID photo, byte[] source, String owner) throws Exception {

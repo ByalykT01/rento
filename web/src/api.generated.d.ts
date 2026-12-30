@@ -378,7 +378,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Edit a listing draft */
+        /**
+         * Edit a listing draft
+         * @description Submit the revision shown when editing began. After a conflict, review the latest listing before resubmitting.
+         */
         put: operations["editListing"];
         post?: never;
         delete?: never;
@@ -397,7 +400,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Publish or unpublish a listing */
+        /**
+         * Publish or unpublish a listing
+         * @description Publish or withdraw the reviewed revision, including its photos.
+         */
         put: operations["setPublication"];
         post?: never;
         delete?: never;
@@ -804,15 +810,25 @@ export interface components {
             /** @description Owner only. Omit to preserve the saved location or send an empty object to clear it. A saved exact pin determines the approximate public pin. */
             privateLocation?: components["schemas"]["PrivateLocation"] | Record<string, never> | null;
         };
+        /**
+         * Format: int64
+         * @description Owner revision covering listing details, nightly rate, photos and publication. Read it again after changing photos.
+         */
+        ListingRevision: number;
+        ListingEdit: components["schemas"]["ListingDraft"] & {
+            expectedRevision: components["schemas"]["ListingRevision"];
+        };
         OwnerListing: components["schemas"]["ListingDraft"] & {
             /** Format: uuid */
             id: string;
+            revision: components["schemas"]["ListingRevision"];
             /** @enum {unknown} */
             status: "DRAFT" | "PUBLISHED";
             privateLocation: components["schemas"]["PrivateLocation"] | null;
         };
         Publication: {
             published: boolean;
+            expectedRevision: components["schemas"]["ListingRevision"];
         };
         CalendarBlock: components["schemas"]["StayDates"] & {
             /** Format: uuid */
@@ -1713,7 +1729,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ListingDraft"];
+                "application/json": components["schemas"]["ListingEdit"];
             };
         };
         responses: {
@@ -1730,7 +1746,7 @@ export interface operations {
             401: components["responses"]["Error401"];
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
-            /** @description The private address or pin is in use by an active booking. */
+            /** @description The private address or pin is in use, or the listing has changed (problem type https://github.com/ByalykT01/rento#listing-changed). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1769,7 +1785,15 @@ export interface operations {
             401: components["responses"]["Error401"];
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
-            409: components["responses"]["Error409"];
+            /** @description The pin is missing or the listing has changed (problem type https://github.com/ByalykT01/rento#listing-changed). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listOwnerPhotos: {
