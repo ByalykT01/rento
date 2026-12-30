@@ -86,6 +86,8 @@ export const api = {
   ownerPhotoUrl: (id: string, photoId: string) => `${ownerListing(id)}/photos/${encodeURIComponent(photoId)}/preview`,
   listingPhotoUrl: (id: string, photoId: string, size: 'full' | 'thumbnail' = 'full') =>
     `${listing(id)}/photos/${encodeURIComponent(photoId)}${size === 'thumbnail' ? '?thumbnail=true' : ''}`,
+  ownerCalendar: (month: string, signal: AbortSignal) =>
+    http.get<Schema['ListingMonth'][]>('/api/owner/calendar', { params: { month }, signal }),
   confirmedStays: (id: string, signal: AbortSignal) =>
     http.get<Schema['ConfirmedStay'][]>(`${ownerListing(id)}/bookings`, { signal }),
   calendarBlocks: (id: string, signal: AbortSignal) =>

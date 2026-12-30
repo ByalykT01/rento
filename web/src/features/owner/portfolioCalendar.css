@@ -1,0 +1,48 @@
+.month-tools, .month-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem 1.5rem;
+}
+.month-tools { justify-content: space-between; }
+.month-key { font-size: .9375rem; }
+.month-key span { display: flex; align-items: center; gap: .45rem; }
+.month-key span::before, .month-strip span::after {
+  content: '';
+  border-radius: .2rem;
+  background: var(--night-fill, #e1ebe7);
+}
+.month-key span::before { width: .875rem; height: .875rem; }
+.portfolio-calendar [data-kind="CONFIRMED"] { --night-fill: var(--mantine-color-pine-7); }
+.portfolio-calendar [data-kind="BLOCK"] {
+  --night-fill: repeating-linear-gradient(135deg, #485871 0 3px, #94a4bc 3px 5px);
+}
+.portfolio-calendar [data-kind="TEMPORARY"] { --night-fill: #b3660b; }
+.month-list {
+  border-radius: var(--mantine-radius-lg);
+  border: 1px solid var(--line);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  background: white;
+}
+.month-list > li { padding: var(--inset); }
+.month-list > li + li { border-top: 1px solid var(--line); }
+.month-list h3 { font-size: 1.1875rem; margin: .25rem 0 0; }
+.month-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(1px, .22vw, 3px);
+  margin: 1rem 0;
+  font-size: .8125rem;
+  color: var(--muted);
+}
+.month-strip span { display: grid; grid-template-rows: 1.5rem 1rem; }
+.month-strip span::after { grid-row: 2; }
+.month-strip [data-today]::after { outline: 2px solid var(--ink); outline-offset: 1px; }
+.month-list .calendar-entries li { grid-template-columns: minmax(11rem, 1fr) 2fr auto; }
+@media (max-width: 46rem) {
+  .month-list .calendar-entries li { grid-template-columns: 1fr; }
+  .month-tools button { padding-inline: .625rem; }
+}

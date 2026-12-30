@@ -17,6 +17,11 @@ public record OwnerListingsPage(SelenideDriver browser) {
         return new ListingCard(browser.$$("ul.owner-list > li").findBy(text(title)));
     }
 
+    public PortfolioCalendarPage calendar() {
+        browser.$$("main a").findBy(exactText("Portfolio calendar")).click();
+        return new PortfolioCalendarPage(browser);
+    }
+
     public DraftEditor edit(String title) {
         listing(title).button("Edit draft").click();
         return new DraftEditor(browser.$("[role='dialog'] form"));

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -27,8 +27,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function openOwnerRoute() {
-  const history = createMemoryHistory({ initialEntries: ['/owner'] })
+function openOwnerRoute(path = '/owner') {
+  const history = createMemoryHistory({ initialEntries: [path] })
   const testRouter = createRouter({ routeTree: router.routeTree, history })
   renderWithProviders(<RouterProvider router={testRouter} />)
 }
@@ -158,6 +158,58 @@ function chooseDates(checkIn: string, checkOut: string) {
   fireEvent.change(screen.getByLabelText('Check-in'), { target: { value: checkIn } })
   fireEvent.change(screen.getByLabelText('Checkout'), { target: { value: checkOut } })
 }
+
+const monthRow = { listingId: published.id, title: published.title, status: published.status }
+
+it('opens a shared month with one read and only offers removal for manual blocks', async () => {
+  const read = vi.spyOn(api, 'ownerCalendar').mockResolvedValue(response([{ ...monthRow, entries: [
+    { kind: 'CONFIRMED', checkIn: '2032-01-30', checkOut: '2032-02-01', currency: 'PLN', totalGrosz: 60000 },
+    { kind: 'TEMPORARY', checkIn: '2032-02-01', checkOut: '2032-02-03' },
+    { kind: 'BLOCK', blockId: 'manual', checkIn: '2032-02-29', checkOut: '2032-03-01' },
+  ] }]))
+  const individual = vi.spyOn(api, 'confirmedStays')
+  const user = userEvent.setup()
+  openOwnerRoute('/owner?month=2032-02')
+  const row = within(await screen.findByRole('listitem', { name: published.title }))
+  expect(row.getByText(/departure 1 Feb 2032/)).toBeTruthy()
+  expect(row.getByText('Temporarily unavailable')).toBeTruthy()
+  expect(row.getAllByRole('button', { name: /Remove/ })).toHaveLength(1)
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(individual).not.toHaveBeenCalled()
+  await user.click(row.getByRole('button', { name: 'Add block' }))
+  expect(row.getByLabelText('Check-in').getAttribute('max')).toBe('2032-02-29')
+})
+
+it('aborts the old month and retries only the selected month after a failed read', async () => {
+  const read = vi.spyOn(api, 'ownerCalendar')
+    .mockImplementationOnce(() => new Promise(() => {}))
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValue(response([{ ...monthRow, entries: [] }]))
+  const user = userEvent.setup()
+  openOwnerRoute('/owner?month=2031-12')
+  await screen.findByText('Loading availability…')
+  await user.click(button('Next'))
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  await screen.findByText('No unavailable nights this month.')
+  expect(read.mock.calls.map(([month]) => month)).toEqual(['2031-12', '2032-01', '2032-01'])
+  expect(read.mock.calls[0][1].aborted).toBe(true)
+})
+
+it('refreshes the month after a block without requesting each listing calendar', async () => {
+  const block = { id: 'm', checkIn: '2030-07-14', checkOut: '2030-07-16' }
+  const read = vi.spyOn(api, 'ownerCalendar').mockResolvedValue(response([{ ...monthRow, entries: [] }]))
+  vi.spyOn(api, 'createCalendarBlock').mockImplementation(async () => {
+    read.mockResolvedValue(response([{ ...monthRow, entries: [{ kind: 'BLOCK', blockId: block.id, ...block }] }]))
+    return response(block, 201)
+  })
+  const user = userEvent.setup()
+  openOwnerRoute('/owner?month=2030-07')
+  await user.click(await screen.findByRole('button', { name: 'Add block' }))
+  chooseDates(block.checkIn, block.checkOut)
+  await user.click(button('Block dates'))
+  await screen.findByRole('button', { name: /Remove block from 2030-07-14/ })
+  expect(read).toHaveBeenCalledTimes(2)
+})
 
 it('protects confirmed nights and lets the owner block and release the following nights', async () => {
   const stay = { checkIn: '2030-07-12', checkOut: '2030-07-15', currency: 'PLN' as const, totalGrosz: 60000 }

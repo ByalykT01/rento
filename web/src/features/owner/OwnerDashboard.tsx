@@ -1,9 +1,12 @@
 import { Alert, Button, Group, Stack, TextInput, Title } from '@mantine/core'
 import { useFocusReturn } from '@mantine/hooks'
+import { Link, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
+import { propertyDay } from '../../propertyDay'
 import { useSession } from '../../session'
 import { DraftEditor } from './DraftEditor'
 import { ListingRow } from './ListingRow'
+import { PortfolioCalendar } from './PortfolioCalendar'
 import { useListings, type Listing, type Session } from './listings'
 import './owner.css'
 
@@ -15,10 +18,13 @@ const filters = [
 
 export function OwnerDashboard() {
   const owner = useSession().data?.owner
+  const { month } = useSearch({ from: '/owner' })
   return (
     <div className="page-content owner-workspace">
       {owner && typeof owner === 'object'
-        ? <Portfolio key={owner.username} session={owner} />
+        ? month
+          ? <PortfolioCalendar key={owner.username} session={owner} month={month} />
+          : <Portfolio key={owner.username} session={owner} />
         : <>
             <Title order={1}>Your listings</Title>
             {owner === 'signed-out' ? <a href="/login">Sign in as an owner</a> : <p>Owner tools are unavailable.</p>}
@@ -55,7 +61,10 @@ function Portfolio({ session }: { session: Session }) {
     <Stack gap="lg">
       <Group justify="space-between">
         <Title order={1}>Your listings</Title>
-        <Button onClick={() => edit('new')} disabled={!listings.isSuccess}>New draft</Button>
+        <Group>
+          <Link to="/owner" search={{ month: propertyDay().slice(0, 7) }}>Portfolio calendar</Link>
+          <Button onClick={() => edit('new')} disabled={!listings.isSuccess}>New draft</Button>
+        </Group>
       </Group>
       {notice && <div role="status" className="owner-notice">{notice}</div>}
       {listings.isPending && <p role="status">Loading your listings…</p>}

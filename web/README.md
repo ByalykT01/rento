@@ -82,6 +82,11 @@ the signed-in workspace. The server checks ownership on each operation.
 - Calendar ranges include the first night and exclude checkout. Only manual
   blocks can be removed. The server makes the final conflict decision because
   holds and concurrent changes may be absent from the displayed calendar.
+- `/owner?month=YYYY-MM` reads the whole portfolio in one request. A confirmed
+  departure on day one remains visible. Holds and pending payment captures
+  appear as temporary unavailability with no renter information. Refresh the
+  active month every 30 seconds and after block changes or conflicts. Test
+  month navigation and reload with `PortfolioCalendarSmokeIT`.
 
 ## Discovery
 

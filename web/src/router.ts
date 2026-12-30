@@ -26,7 +26,10 @@ const detailsRoute = createRoute({
 const ownerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/owner',
-  head: pageTitle('Your listings'),
+  validateSearch: ({ month }: Record<string, unknown>): { month?: string } => ({
+    month: typeof month === 'string' && /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined,
+  }),
+  head: ({ match }) => pageTitle(match.search.month ? 'Portfolio calendar' : 'Your listings')(),
   component: lazyRouteComponent(() => import('./features/owner/OwnerDashboard'), 'OwnerDashboard'),
 })
 const messagesRoute = createRoute({
