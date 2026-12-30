@@ -7,8 +7,8 @@ import { StayEstimate } from './StayEstimate'
 
 export function ListingPage() {
   const { id } = useParams({ from: '/listings/$id' })
-  const search = useSearch({ from: '/listings/$id' })
-  const { checkIn, checkOut, area } = search
+  const { checkIn, checkOut, area } = useSearch({ from: '/listings/$id' })
+  const search = { checkIn, checkOut, area }
   const listing = useListing(id)
 
   const rental = listing.data
@@ -38,7 +38,8 @@ export function ListingPage() {
                 </Stack>
               </Grid.Col>
               <Grid.Col span={{ base: 12, md: rental.photos.length ? 5 : 6 }}>
-                <StayEstimate key={JSON.stringify([id, checkIn, checkOut])} id={rental.id} {...search} />
+                <StayEstimate key={JSON.stringify([rental.id, checkIn, checkOut])} id={rental.id}
+                  checkIn={checkIn} checkOut={checkOut} area={area} />
               </Grid.Col>
             </Grid>
           </Stack>

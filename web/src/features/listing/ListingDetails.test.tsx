@@ -34,13 +34,22 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function openListing(stay = dates) {
+function openListing(stay: Record<string, string> = dates) {
   const search = new URLSearchParams({ ...stay, area: JSON.stringify(area) })
   const history = createMemoryHistory({ initialEntries: ['/listings/flat?' + search] })
   const testRouter = createRouter({ routeTree: router.routeTree, history })
   renderWithProviders(<RouterProvider router={testRouter} />)
   return userEvent.setup()
 }
+
+it('uses the displayed rental for estimates and quotes even with a conflicting query ID', async () => {
+  const user = openListing({ ...dates, id: 'wrong' })
+  await screen.findByText('Garden flat')
+  await user.click(await screen.findByRole('button', { name: 'Get a price quote' }))
+  await screen.findByText('Quoted total')
+  expect(api.estimateStay).toHaveBeenCalledWith('flat', dates, expect.any(AbortSignal))
+  expect(api.issueQuote).toHaveBeenCalledWith('flat', dates)
+})
 
 it('rejects a same-day checkout before requesting an estimate', async () => {
   openListing({ ...dates, checkOut: dates.checkIn })
