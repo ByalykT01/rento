@@ -69,10 +69,10 @@ export const api = {
   ownerListings: (signal: AbortSignal) => http.get<Schema['OwnerListing'][]>('/api/owner/listings', { signal }),
   createListing: (draft: Schema['ListingDraft'], session: Schema['Session']) =>
     http.post<Schema['OwnerListing']>('/api/owner/listings', draft, csrf(session)),
-  editListing: (id: string, draft: Schema['ListingDraft'], session: Schema['Session']) =>
-    http.put<Schema['OwnerListing']>(ownerListing(id), draft, csrf(session)),
+  editListing: (id: string, draft: Schema['ListingEdit'], session: Schema['Session']) =>
+    http.put<Schema['OwnerListing'] | Schema['Problem']>(ownerListing(id), draft, csrf(session)),
   setPublication: (id: string, publication: Schema['Publication'], session: Schema['Session']) =>
-    http.put<Schema['OwnerListing']>(`${ownerListing(id)}/publication`, publication, csrf(session)),
+    http.put<Schema['OwnerListing'] | Schema['Problem']>(`${ownerListing(id)}/publication`, publication, csrf(session)),
   ownerPhotos: (id: string, signal: AbortSignal) =>
     http.get<Schema['ListingPhoto'][]>(`${ownerListing(id)}/photos`, { signal }),
   uploadListingPhoto: (id: string, photoId: string, file: File, session: Schema['Session']) => {

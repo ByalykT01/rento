@@ -1,4 +1,5 @@
 import { Alert, Button, Group, Stack, TextInput, Title } from '@mantine/core'
+import { useFocusReturn } from '@mantine/hooks'
 import { useState } from 'react'
 import { useSession } from '../../session'
 import { DraftEditor } from './DraftEditor'
@@ -31,6 +32,8 @@ function Portfolio({ session }: { session: Session }) {
   const [filter, setFilter] = useState<Listing['status'] | 'ALL'>('ALL')
   const [search, setSearch] = useState('')
   const [editor, setEditor] = useState<Listing | 'new' | null>(null)
+  // The dialog unmounts on close, so its opener owns the focus transition.
+  useFocusReturn({ opened: !!editor })
   const [notice, setNotice] = useState('')
   const rows = listings.data ?? []
   const term = search.trim().toLowerCase()
@@ -88,6 +91,8 @@ function Portfolio({ session }: { session: Session }) {
         </div>
       )}
       {editor && <DraftEditor session={session} listing={editor === 'new' ? undefined : editor}
+        latest={editor !== 'new' && listings.isSuccess ? rows.find(row => row.id === editor.id) : undefined}
+        onRefresh={() => void listings.refetch()}
         onClose={() => setEditor(null)}
         onSaved={listing => {
           setEditor(null)

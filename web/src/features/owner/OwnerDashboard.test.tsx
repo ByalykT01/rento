@@ -11,7 +11,7 @@ import { response } from '../../test/response'
 import type { Listing } from './listings'
 
 const session = { username: 'Ola', csrfHeader: 'X-CSRF', csrfToken: 'test-token' }
-const draft: Listing = { id: 'a', title: 'Garden flat', status: 'DRAFT', privateLocation: null }
+const draft: Listing = { id: 'a', revision: 0, title: 'Garden flat', status: 'DRAFT', privateLocation: null }
 const published: Listing = {
   ...draft, id: 'b', title: 'Riverside loft', status: 'PUBLISHED', longitude: 21, latitude: 52,
 }
@@ -44,6 +44,14 @@ function button(name: string | RegExp) {
   return screen.getByRole('button', { name })
 }
 
+it('returns focus to the opener when the draft editor closes', async () => {
+  const user = await openPortfolio()
+  const opener = button('New draft')
+  await user.click(opener)
+  await user.click(button('Close draft editor'))
+  await waitFor(() => expect(document.activeElement).toBe(opener))
+})
+
 it('filters by publication status and title together and can reset an empty result', async () => {
   const user = await openPortfolio(draft, published)
   await user.click(button(/Published 1/))
@@ -62,6 +70,28 @@ it('saves a title-only draft but requires a pin to publish it', async () => {
 
   await screen.findByText('Add a map location to publish.')
   expect(button('Publish').hasAttribute('disabled')).toBe(true)
+})
+
+it('reapplies a local title to the latest rate and private location only after review', async () => {
+  const oldPin = { address: 'Garden 1', longitude: 21, latitude: 52 }
+  const newPin = { address: 'River 2', longitude: 21.1, latitude: 52.1 }
+  const latest = { ...draft, revision: 1, nightlyRatePln: 300, privateLocation: newPin }
+  const user = await openPortfolio({ ...draft, nightlyRatePln: 250, privateLocation: oldPin })
+  await user.click(button('Edit draft'))
+  await user.type(screen.getByLabelText(/Title/), ' by the park')
+  vi.mocked(api.ownerListings).mockResolvedValue(response([latest]))
+  const edit = vi.spyOn(api, 'editListing')
+    .mockResolvedValueOnce(response({ type: 'https://github.com/ByalykT01/rento#listing-changed', status: 409 }, 409))
+    .mockResolvedValueOnce(response({ ...latest, revision: 2, title: 'Garden flat by the park' }))
+
+  await user.click(button('Save draft'))
+  await user.click(await screen.findByRole('button', { name: 'Review my changes' }))
+  expect(edit).toHaveBeenCalledOnce()
+  await user.click(button('Save draft'))
+  expect(edit).toHaveBeenLastCalledWith(draft.id, expect.objectContaining({
+    title: 'Garden flat by the park', nightlyRatePln: 300, expectedRevision: 1,
+    privateLocation: newPin, longitude: null, latitude: null,
+  }), session)
 })
 
 it('keeps exact coordinates private and preserves edits when a booking prevents an address change', async () => {

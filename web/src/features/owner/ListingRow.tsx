@@ -26,7 +26,7 @@ export function ListingRow({ listing, session, onEdit, onNotice }: Props) {
 
   function togglePublication() {
     onNotice('')
-    publication.mutate({ id: listing.id, published: draft }, {
+    publication.mutate({ listing, published: draft }, {
       onSuccess: saved => onNotice(saved.title + (draft ? ' is now published.' : ' is back in drafts.')),
     })
   }

@@ -17,6 +17,29 @@ public record OwnerListingsPage(SelenideDriver browser) {
         return new ListingCard(browser.$$("ul.owner-list > li").findBy(text(title)));
     }
 
+    public DraftEditor edit(String title) {
+        listing(title).button("Edit draft").click();
+        return new DraftEditor(browser.$("[role='dialog'] form"));
+    }
+
+    public record DraftEditor(SelenideElement root) {
+        public SelenideElement title() {
+            return root.$("input[name=title]");
+        }
+
+        public SelenideElement nightlyRate() {
+            return root.$("input[name=nightlyRatePln]");
+        }
+
+        public void reviewChanges() {
+            root.$$("button").findBy(exactText("Review my changes")).click();
+        }
+
+        public void save() {
+            root.$$("button").findBy(exactText("Save draft")).click();
+        }
+    }
+
     public record ListingCard(SelenideElement root) {
         public void managePhotos() {
             button("Manage photos").click();

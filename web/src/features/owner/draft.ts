@@ -42,3 +42,23 @@ export function readDraft(fields: FormData, mode: LocationMode): Draft {
   }
   return { ...draft, privateLocation: { address, longitude, latitude } }
 }
+
+// Keep local edits, taking untouched fields from the new version. Treat the
+// address and both pins as one edit so they can never come from different saves.
+export function reapplyDraft(original: Listing, local: Draft, latest: Listing): Listing {
+  const pin = local.privateLocation
+  const exact = pin?.address ? { address: pin.address, latitude: pin.latitude, longitude: pin.longitude } : null
+  const sameLocation = exact
+    ? exact.address === original.privateLocation?.address && exact.latitude === original.privateLocation.latitude
+      && exact.longitude === original.privateLocation.longitude
+    : !original.privateLocation && local.longitude === (original.longitude ?? null)
+      && local.latitude === (original.latitude ?? null)
+  return {
+    ...latest,
+    title: local.title === original.title ? latest.title : local.title,
+    description: local.description === (original.description ?? '') ? latest.description : local.description,
+    maxGuests: local.maxGuests === (original.maxGuests ?? null) ? latest.maxGuests : local.maxGuests,
+    nightlyRatePln: local.nightlyRatePln === (original.nightlyRatePln ?? null) ? latest.nightlyRatePln : local.nightlyRatePln,
+    ...(!sameLocation && { privateLocation: exact, longitude: local.longitude, latitude: local.latitude }),
+  }
+}

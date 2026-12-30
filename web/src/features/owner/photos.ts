@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, isAuthError, isSuccess } from '../../api'
 import { invalidateListing } from '../listing/listingQuery'
-import type { Session } from './listings'
+import { listingsKey, type Session } from './listings'
 
 export type Upload = { id: string; file: File }
 type Change = { upload: Upload } | { remove: string }
@@ -49,6 +49,7 @@ export function useListingPhotos(listingId: string, session: Session) {
     mutationFn: (command: Change) => changePhoto(listingId, session, command),
     onSuccess: () => Promise.all([
       client.invalidateQueries({ queryKey }),
+      client.invalidateQueries({ queryKey: listingsKey(session) }),
       invalidateListing(client, listingId),
     ]),
   })
