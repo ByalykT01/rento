@@ -99,7 +99,9 @@ original cursor and start at page one after any criteria change.
   Convert PLN text to integer grosz without floating-point multiplication.
   Clearing dates removes the budget and keeps the applied capacity and area.
 - A card uses the first active photo by upload order. Search returns metadata
-  only. Load the public image lazily and keep the link usable on image failure.
+  only. Load the public thumbnail lazily and keep the link usable on failure.
+  V33 stores a preview with a 256 px long edge on new large uploads. Small
+  and older photos reuse the processed JPEG. Removal clears both images.
 - City overview tiles contain unfiltered counts. Hide that mode whenever
   capacity or dates are applied. Keep the list available if the map fails.
 

@@ -35,7 +35,7 @@ public class OwnerPhotosSmokeIT extends BrowserScenario {
         String photoUrl = verifyPublishedGallery(title);
         SmokeDeployment.request().get(photoUrl).then().statusCode(200).contentType("image/jpeg");
         browser.open("/");
-        new DiscoveryPage(browser).cover(title).shouldHave(image, attribute("src", photoUrl));
+        new DiscoveryPage(browser).cover(title).shouldHave(image, attribute("src", photoUrl + "?thumbnail=true"));
 
         removeBothPhotosAndRepublish(row);
         listingPage.heading().shouldHave(exactText(title));

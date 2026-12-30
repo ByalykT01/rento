@@ -67,9 +67,10 @@ class ListingPhotos {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This listing already has 12 photos");
         }
         jdbc.sql("""
-                INSERT INTO listing_photos (listing_id, id, source_digest, width, height, image_bytes)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """).params(listing, photo, image.digest(), image.width(), image.height(), image.jpeg()).update();
+                INSERT INTO listing_photos (listing_id, id, source_digest, width, height, image_bytes, thumbnail_bytes)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """).params(listing, photo, image.digest(), image.width(), image.height(), image.jpeg(),
+                        image.thumbnail()).update();
         draft.advanceRevision();
         return new Upload(new Photo(photo, image.width(), image.height()), true);
     }
@@ -79,7 +80,7 @@ class ListingPhotos {
         var draft = lockDraft(listing, owner);
         // Keep the ID so a delayed upload retry cannot restore a removed photo.
         int updated = jdbc.sql("""
-                UPDATE listing_photos SET image_bytes = NULL
+                UPDATE listing_photos SET image_bytes = NULL, thumbnail_bytes = NULL
                 WHERE listing_id = ? AND id = ? AND image_bytes IS NOT NULL
                 """)
                 .params(listing, photo).update();

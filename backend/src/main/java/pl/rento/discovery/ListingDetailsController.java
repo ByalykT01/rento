@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -42,11 +43,13 @@ class ListingDetailsController {
     }
 
     @GetMapping("/api/listings/{id}/photos/{photoId}")
-    ResponseEntity<?> photo(@PathVariable UUID id, @PathVariable UUID photoId) {
+    ResponseEntity<?> photo(@PathVariable UUID id, @PathVariable UUID photoId,
+                            @RequestParam(defaultValue = "false") boolean thumbnail) {
         var bytes = jdbc.sql("""
-                SELECT p.image_bytes FROM listing_photos p JOIN listings l ON l.id = p.listing_id
+                SELECT CASE WHEN ? THEN coalesce(p.thumbnail_bytes, p.image_bytes) ELSE p.image_bytes END
+                FROM listing_photos p JOIN listings l ON l.id = p.listing_id
                 WHERE l.id = ? AND l.status = 'PUBLISHED' AND p.id = ? AND p.image_bytes IS NOT NULL
-                """).params(id, photoId).query((row, index) -> row.getBytes(1)).optional();
+                """).params(thumbnail, id, photoId).query((row, index) -> row.getBytes(1)).optional();
         return bytes.<ResponseEntity<?>>map(image -> ResponseEntity.ok().cacheControl(CacheControl.noStore())
                         .contentType(MediaType.IMAGE_JPEG).body(image))
                 .orElseGet(() -> unavailable("Photo unavailable"));

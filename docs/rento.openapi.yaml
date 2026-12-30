@@ -216,6 +216,11 @@ paths:
     get:
       operationId: readPublishedPhoto
       summary: Read a processed photo from a published listing
+      parameters:
+        - name: thumbnail
+          in: query
+          description: Prefer a 256-pixel preview. Small photos and older uploads use the processed image.
+          schema: { type: boolean, default: false }
       responses:
         '200': { $ref: '#/components/responses/PhotoImage' }
         '400': { $ref: '#/components/responses/Error400' }

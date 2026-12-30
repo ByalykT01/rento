@@ -84,7 +84,8 @@ export const api = {
   removeListingPhoto: (id: string, photoId: string, session: Schema['Session']) =>
     http.delete<void>(`${ownerListing(id)}/photos/${encodeURIComponent(photoId)}`, csrf(session)),
   ownerPhotoUrl: (id: string, photoId: string) => `${ownerListing(id)}/photos/${encodeURIComponent(photoId)}/preview`,
-  listingPhotoUrl: (id: string, photoId: string) => `${listing(id)}/photos/${encodeURIComponent(photoId)}`,
+  listingPhotoUrl: (id: string, photoId: string, size: 'full' | 'thumbnail' = 'full') =>
+    `${listing(id)}/photos/${encodeURIComponent(photoId)}${size === 'thumbnail' ? '?thumbnail=true' : ''}`,
   confirmedStays: (id: string, signal: AbortSignal) =>
     http.get<Schema['ConfirmedStay'][]>(`${ownerListing(id)}/bookings`, { signal }),
   calendarBlocks: (id: string, signal: AbortSignal) =>

@@ -51,7 +51,7 @@ function RentalCard({ listing, applied }: { listing: Props['listings'][number]; 
     <li>
       {coverPhoto && <div className="rental-cover">
         <ListingPhotoImage key={coverPhoto.id} photo={coverPhoto}
-          src={api.listingPhotoUrl(id, coverPhoto.id)} alt="" />
+          src={api.listingPhotoUrl(id, coverPhoto.id, 'thumbnail')} alt="" />
       </div>}
       <div>
         <Link to="/listings/$id" params={{ id }} search={{ ...applied, fromDiscovery: true }}>{title}</Link>

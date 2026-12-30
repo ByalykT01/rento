@@ -133,7 +133,7 @@ it('keeps the result link available after its cover photo is withdrawn', async (
   }))
   openSearch()
   const image = await screen.findByRole('presentation')
-  expect(image.getAttribute('src')).toBe(api.listingPhotoUrl('one', 'cover'))
+  expect(image.getAttribute('src')).toBe('/api/listings/one/photos/cover?thumbnail=true')
   fireEvent.error(image)
   expect(await screen.findByText('Photo unavailable')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Garden flat' })).toBeTruthy()

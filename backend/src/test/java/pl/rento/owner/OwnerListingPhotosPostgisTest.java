@@ -51,6 +51,30 @@ public class OwnerListingPhotosPostgisTest extends AbstractTransactionalTestNGSp
     @Autowired EntityManager entities;
 
     @Test(groups = {"integration", "regression"})
+    public void thumbnailKeepsAspectRatioAndFollowsPublicationAndRemoval() throws Exception {
+        UUID listing = createListing();
+        UUID photo = UUID.randomUUID();
+        var source = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(800, 400, BufferedImage.TYPE_INT_RGB), "png", source);
+        upload(listing, photo, source.toByteArray(), OWNER).andExpect(status().isCreated());
+
+        mvc.perform(get(PUBLIC_PHOTO, listing, photo).param("thumbnail", "true")).andExpect(status().isNotFound());
+        publish(listing, true);
+        byte[] preview = mvc.perform(get(PUBLIC_PHOTO, listing, photo).param("thumbnail", "true"))
+                .andExpect(status().isOk()).andExpect(content().contentType(IMAGE_JPEG))
+                .andReturn().getResponse().getContentAsByteArray();
+        var image = ImageIO.read(new ByteArrayInputStream(preview));
+        assertThat(image.getWidth()).isEqualTo(256);
+        assertThat(image.getHeight()).isEqualTo(128);
+
+        publish(listing, false);
+        mvc.perform(delete(OWNER_PHOTO, listing, photo).with(user(OWNER).roles("OWNER")).with(csrf()))
+                .andExpect(status().isNoContent());
+        publish(listing, true);
+        mvc.perform(get(PUBLIC_PHOTO, listing, photo).param("thumbnail", "true")).andExpect(status().isNotFound());
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void previewAppliesOrientationAndStripsLocationMetadata() throws Exception {
         UUID listing = createListing();
         UUID photo = UUID.randomUUID();

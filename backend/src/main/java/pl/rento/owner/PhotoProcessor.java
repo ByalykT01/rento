@@ -39,6 +39,7 @@ class PhotoProcessor {
     private static final int MAX_STORED_BYTES = 1024 * 1024;
     private static final int MAX_PIXELS = 20_000_000;
     private static final int MAX_EDGE = 1600;
+    private static final int THUMBNAIL_EDGE = 256;
     private static final int PNG_ANIMATION_CONTROL = 0x6163544c;
     private static final int PNG_EXIF = 0x65584966;
     private static final int PNG_END = 0x49454e44;
@@ -127,7 +128,10 @@ class PhotoProcessor {
             jpeg = encode(resized, 0.75f);
             if (jpeg.length > MAX_STORED_BYTES) throw new IOException("Processed photo exceeds 1 MiB");
         }
-        return new Processed(jpeg, resized.getWidth(), resized.getHeight(), digest);
+        // The intermediate image already has its orientation applied.
+        byte[] thumbnail = Math.max(resized.getWidth(), resized.getHeight()) > THUMBNAIL_EDGE
+                ? encode(resized(resized, 1, THUMBNAIL_EDGE), 0.75f) : null;
+        return new Processed(jpeg, resized.getWidth(), resized.getHeight(), digest, thumbnail);
     }
 
     private static BufferedImage resized(BufferedImage source, int orientation, int maxEdge) {
@@ -189,5 +193,5 @@ class PhotoProcessor {
         }
     }
 
-    record Processed(byte[] jpeg, int width, int height, byte[] digest) {}
+    record Processed(byte[] jpeg, int width, int height, byte[] digest, byte[] thumbnail) {}
 }

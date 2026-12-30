@@ -1319,7 +1319,10 @@ export interface operations {
     };
     readPublishedPhoto: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Prefer a 256-pixel preview. Small photos and older uploads use the processed image. */
+                thumbnail?: boolean;
+            };
             header?: never;
             path: {
                 id: components["parameters"]["id"];
