@@ -13,8 +13,11 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 class ListingSearchQuery {
     private static final int RESULT_LIMIT = 100;
+    private static final String DATED_PRICES = """
+            CROSS JOIN LATERAL listing_stay_price(listings.id, :checkIn::date, :checkOut::date, u.nightly_rate_grosz) price
+            """;
     private static final String AVAILABLE_STAY = """
-            AND price.total_grosz IS NOT NULL
+            AND u.nightly_rate_grosz IS NOT NULL
             AND (:maxTotalGrosz::bigint IS NULL OR price.total_grosz <= :maxTotalGrosz)
             AND NOT %s
             """.formatted(ListingAvailability.BLOCK_EXISTS);
@@ -23,10 +26,10 @@ class ListingSearchQuery {
     private static final String SEARCH = """
             WITH grid AS (SELECT :step::double precision AS step),
             matched AS (
-                SELECT listings.id, title, max_guests AS "maxGuests", price.total_grosz AS "totalGrosz", price.breakdown,
+                SELECT listings.id, title, max_guests AS "maxGuests", %s
                        ST_X(public_location) AS longitude, ST_Y(public_location) AS latitude
                 FROM listings LEFT JOIN listing_units u ON u.listing_id = listings.id
-                LEFT JOIN LATERAL listing_stay_price(listings.id, :checkIn::date, :checkOut::date, u.nightly_rate_grosz) price ON true
+                %s
                 WHERE status = 'PUBLISHED'
                   AND ST_Intersects(public_location, ST_MakeEnvelope(:west, :south, :east, :north, 4326))
                   AND (:minGuests::integer IS NULL OR max_guests >= :minGuests)
@@ -69,15 +72,18 @@ class ListingSearchQuery {
 
     SearchResult find(ListingSearch search, String cursor) {
         var dates = search.dates();
-        var query = jdbc.sql(SEARCH.formatted(dates == null ? "" : AVAILABLE_STAY))
+        var sql = dates == null ? SEARCH.formatted("", "", "")
+                : SEARCH.formatted("price.total_grosz AS \"totalGrosz\", price.breakdown,", DATED_PRICES, AVAILABLE_STAY);
+        var query = jdbc.sql(sql)
                 .param("step", search.cellSize())
                 .param("west", search.west()).param("south", search.south())
                 .param("east", search.east()).param("north", search.north())
                 .param("minGuests", search.minGuests())
-                .param("checkIn", dates == null ? null : dates.checkIn())
-                .param("checkOut", dates == null ? null : dates.checkOut())
                 .param("after", search.after(cursor)).param("limit", RESULT_LIMIT + 1);
-        if (dates != null) query.param("maxTotalGrosz", search.maxTotalGrosz());
+        if (dates != null) {
+            query.param("checkIn", dates.checkIn()).param("checkOut", dates.checkOut())
+                    .param("maxTotalGrosz", search.maxTotalGrosz());
+        }
 
         var snapshot = JsonMapper.shared().readValue(query.query(String.class).single(), Snapshot.class);
         boolean truncated = snapshot.cards().size() > RESULT_LIMIT;
