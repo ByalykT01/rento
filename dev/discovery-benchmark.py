@@ -1,4 +1,9 @@
-"""Measure viewport JSON against the disposable discovery-baseline.sql fixture."""
+"""Measure viewport JSON on a disposable database.
+
+Load discovery-baseline.sql and run once. Then load discovery-mixed-rates.sql
+and repeat with the same arguments. Use the same calendar date as PostgreSQL.
+Only the dense filtered count should change, from 1,755 to 1,323.
+"""
 import argparse
 import json
 import math
