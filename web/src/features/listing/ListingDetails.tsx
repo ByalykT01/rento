@@ -7,7 +7,7 @@ import { StayEstimate } from './StayEstimate'
 
 export function ListingPage() {
   const { id } = useParams({ from: '/listings/$id' })
-  const { checkIn, checkOut, area } = useSearch({ from: '/listings/$id' })
+  const { checkIn, checkOut, area, fromDiscovery } = useSearch({ from: '/listings/$id' })
   const search = { checkIn, checkOut, area }
   const listing = useListing(id)
 
@@ -20,7 +20,7 @@ export function ListingPage() {
         {listing.isError && <Alert color="red" title="Rental details could not be loaded"><Button variant="light" color="red" onClick={() => void listing.refetch()}>Try again</Button></Alert>}
         {listing.isSuccess && (rental ? (
           <Stack component="article" gap="lg">
-            {area && <Link to="/" search={search}>Back to search results</Link>}
+            {(fromDiscovery || area) && <Link to="/" search={search}>Back to search results</Link>}
             <Title order={1}>{rental.title}</Title>
             {rental.maxGuests !== null && <Text c="var(--muted)">Guest capacity: {rental.maxGuests}</Text>}
             <Grid gap={{ base: 'lg', md: 'xl' }} align="flex-start">
@@ -39,7 +39,7 @@ export function ListingPage() {
               </Grid.Col>
               <Grid.Col span={{ base: 12, md: rental.photos.length ? 5 : 6 }}>
                 <StayEstimate key={JSON.stringify([rental.id, checkIn, checkOut])} id={rental.id}
-                  checkIn={checkIn} checkOut={checkOut} area={area} />
+                  checkIn={checkIn} checkOut={checkOut} area={area} fromDiscovery={fromDiscovery} />
               </Grid.Col>
             </Grid>
           </Stack>

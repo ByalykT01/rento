@@ -37,15 +37,35 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function openSearch(stay = dates, viewport = area, mobile = true) {
+function openSearch(stay: Partial<typeof dates> = dates, viewport: typeof area | null = area, mobile = true) {
   sessionClient.setQueryData(['session'], { renter: 'signed-out', owner: null })
-  const params = new URLSearchParams({ ...stay, area: JSON.stringify(viewport) })
+  const params = new URLSearchParams(stay)
+  if (viewport) params.set('area', JSON.stringify(viewport))
   const history = createMemoryHistory({ initialEntries: ['/?' + params] })
   const testRouter = createRouter({ routeTree: router.routeTree, history })
   renderWithProviders(<RouterProvider router={testRouter} />)
   if (mobile) vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
   return userEvent.setup()
 }
+
+it.each([dates, {}])('returns to mobile results without opening the map for %j', async stay => {
+  vi.spyOn(api, 'searchListings').mockResolvedValue(response(first))
+  vi.spyOn(api, 'listing').mockResolvedValue(response({
+    id: 'one', title: 'Garden flat', description: null, maxGuests: null, ownerContactAvailable: false, photos: [],
+  }))
+  vi.spyOn(api, 'estimateStay').mockResolvedValue(response({
+    nights: 2, currency: 'PLN', nightlyRateGrosz: 25000, totalGrosz: 50000,
+  }))
+  const user = openSearch(stay, null)
+  await user.click(await screen.findByRole('link', { name: 'Garden flat' }))
+  const back = await screen.findByRole('link', { name: 'Back to search results' })
+  await user.click(back)
+  const result = await screen.findByRole('link', { name: 'Garden flat' })
+  const params = new URL(result.getAttribute('href')!, location.href).searchParams
+  expect(params.get('checkIn')).toBe('checkIn' in stay ? stay.checkIn : null)
+  expect(params.has('area')).toBe(false)
+  expect(screen.queryByLabelText('Rental map')).toBeNull()
+})
 
 it('resets the map and results together when the brand link clears a shared area', async () => {
   const read = vi.spyOn(api, 'searchListings').mockResolvedValue(response(first))

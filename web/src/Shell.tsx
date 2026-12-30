@@ -25,7 +25,8 @@ export function Shell() {
     }
     if (pending && renterSession && typeof renterSession === 'object' && window.location.pathname === '/') {
       void navigate({ to: '/listings/$id', params: { id: pending.listingId },
-        search: { checkIn: pending.checkIn, checkOut: pending.checkOut, area: pending.area }, replace: true })
+        search: { checkIn: pending.checkIn, checkOut: pending.checkOut, area: pending.area,
+          fromDiscovery: pending.fromDiscovery }, replace: true })
     }
   }, [renterSession, ownerSession, navigate])
   if (session.isPending) return <Loading />

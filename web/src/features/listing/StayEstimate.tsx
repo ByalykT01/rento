@@ -12,12 +12,12 @@ import { pricingErrors, ReservationError, useStayPricing } from './useStayPricin
 import { rememberReservation } from './reservationReturn'
 import type { components } from '../../api.generated'
 
-type StayEstimateProps = DiscoverySearch & { id: string }
+type StayEstimateProps = DiscoverySearch & { id: string; fromDiscovery?: boolean }
 
 type Estimate = components['schemas']['StayPrice']
 type Hold = components['schemas']['Hold']
 
-export function StayEstimate({ id, checkIn, checkOut, area }: StayEstimateProps) {
+export function StayEstimate({ id, checkIn, checkOut, area, fromDiscovery }: StayEstimateProps) {
   const navigate = useNavigate({ from: '/listings/$id' })
   const dates = validStayDates(checkIn, checkOut)
   const [formState, setFormState] = useState<'applied' | 'editing' | 'invalid'>(
@@ -29,6 +29,10 @@ export function StayEstimate({ id, checkIn, checkOut, area }: StayEstimateProps)
   function editDates() {
     setFormState('editing')
     reset()
+  }
+
+  function rememberStay() {
+    if (dates) rememberReservation(id, dates, { area, fromDiscovery })
   }
 
   function applyDates(event: SubmitEvent<HTMLFormElement>) {
@@ -47,7 +51,7 @@ export function StayEstimate({ id, checkIn, checkOut, area }: StayEstimateProps)
     if (nextCheckIn === checkIn && nextCheckOut === checkOut) {
       refresh()
     } else {
-      void navigate({ search: { area, checkIn: nextCheckIn, checkOut: nextCheckOut }, resetScroll: false })
+      void navigate({ search: { area, fromDiscovery, checkIn: nextCheckIn, checkOut: nextCheckOut }, resetScroll: false })
     }
   }
 
@@ -63,7 +67,7 @@ export function StayEstimate({ id, checkIn, checkOut, area }: StayEstimateProps)
           <Stack gap="xs">
             <Button size="sm" variant="light" onClick={() => void holds.refetch()}>Check again</Button>
             {holds.error instanceof ActiveHoldsError && isAuthError(holds.error.status)
-              ? <Anchor href="/login" onClick={() => dates && rememberReservation(id, dates, area)}>Sign in again</Anchor>
+              ? <Anchor href="/login" onClick={rememberStay}>Sign in again</Anchor>
               : <Anchor component={Link} to="/trips">View your Trips</Anchor>}
           </Stack>
         </Alert>}
@@ -99,7 +103,7 @@ export function StayEstimate({ id, checkIn, checkOut, area }: StayEstimateProps)
           {hold.isError && <Alert color="red">{hold.error instanceof ReservationError
             ? hold.error.message : 'Could not confirm the hold. Check Trips or retry the same quote.'}
             {hold.error instanceof ReservationError && isAuthError(hold.error.status)
-              ? <Text><Anchor href="/login" onClick={() => rememberReservation(id, dates, area)}>Sign in again</Anchor></Text>
+              ? <Text><Anchor href="/login" onClick={rememberStay}>Sign in again</Anchor></Text>
               : <Text><Anchor component={Link} to="/trips">View your Trips</Anchor></Text>}
           </Alert>}
           {quote.isError && <Alert color="red">{quote.error instanceof ReservationError ? quote.error.message : 'Could not get a price quote. Try again.'}</Alert>}
@@ -111,7 +115,7 @@ export function StayEstimate({ id, checkIn, checkOut, area }: StayEstimateProps)
             {session && <Button type="button" loading={hold.isPending} disabled={estimate.isFetching || quote.isPending} onClick={() => hold.mutate(currentQuote)}>
               Hold dates for 10 minutes
             </Button>}
-            {renter === 'signed-out' && <Button component="a" href="/login" onClick={() => rememberReservation(id, dates, area)}>Sign in to hold dates</Button>}
+            {renter === 'signed-out' && <Button component="a" href="/login" onClick={rememberStay}>Sign in to hold dates</Button>}
             {renter === null && <Text size="sm">A renter account is required to hold dates.</Text>}
           </Stack>}
           {canRequest && <Button type="button" variant={currentQuote ? 'default' : 'filled'}

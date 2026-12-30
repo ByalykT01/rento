@@ -30,7 +30,7 @@ export function RentalResults({ search, listings, total, applied, overview, show
         {showList && listings.length > 0 && <ul>
           {listings.map(({ id, title, price }) => (
             <li key={id}>
-              <Link to="/listings/$id" params={{ id }} search={applied}>{title}</Link>
+              <Link to="/listings/$id" params={{ id }} search={{ ...applied, fromDiscovery: true }}>{title}</Link>
               {price && <div className="rental-price">
                 <strong>{formatGrosz(price.totalGrosz)}</strong> for {price.nights} {price.nights === 1 ? 'night' : 'nights'}
                 {price.nights > 1 && <span>{formatGrosz(price.nightlyRateGrosz)} / night</span>}

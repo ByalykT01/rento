@@ -13,7 +13,8 @@ const indexRoute = createRoute({
 const detailsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/listings/$id',
-  validateSearch: (search: Record<string, unknown>): DiscoverySearch => ({
+  validateSearch: (search: Record<string, unknown>): DiscoverySearch & { fromDiscovery?: boolean } => ({
+    fromDiscovery: search.fromDiscovery === true || undefined,
     area: readArea(search.area),
     checkIn: typeof search.checkIn === 'string' ? search.checkIn : undefined,
     checkOut: typeof search.checkOut === 'string' ? search.checkOut : undefined,

@@ -113,7 +113,7 @@ export default function RentalMap({ viewport, features, dates, overview, setOver
         pin = document.createElement('a')
         pin.className = 'listing-pin'
         pin.href = router.buildLocation({ to: '/listings/$id', params: { id: feature.id },
-          search: { ...dates, area: viewport === initialViewport ? undefined : viewport } }).href
+          search: { ...dates, fromDiscovery: true, area: viewport === initialViewport ? undefined : viewport } }).href
         const title = feature.title ?? 'Rental'
         pin.setAttribute('aria-label', title)
         pin.title = title

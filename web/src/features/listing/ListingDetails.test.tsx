@@ -73,12 +73,17 @@ it('retries an unconfirmed hold with the same quote across a year boundary', asy
 })
 
 it('consumes a sign-in return once and preserves the original search area', () => {
-  rememberReservation('flat', dates, area)
+  rememberReservation('flat', dates, { area })
   expect(takeReservation()).toMatchObject({ listingId: 'flat', ...dates, area })
   expect(takeReservation()).toBeUndefined()
 })
 
 it('discards an invalid saved viewport independently of valid dates', () => {
-  rememberReservation('flat', dates, { ...area, west: 25 })
+  rememberReservation('flat', dates, { area: { ...area, west: 25 } })
   expect(takeReservation()).toMatchObject({ listingId: 'flat', ...dates, area: undefined })
+})
+
+it('preserves the mobile discovery origin through sign-in without a map area', () => {
+  rememberReservation('flat', dates, { fromDiscovery: true })
+  expect(takeReservation()).toMatchObject({ listingId: 'flat', ...dates, fromDiscovery: true })
 })
