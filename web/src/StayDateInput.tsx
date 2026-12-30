@@ -1,4 +1,5 @@
 import { DatePickerInput, type DatePickerInputProps } from '@mantine/dates'
+import '@mantine/dates/styles.css'
 
 const ariaLabels = {
   previousMonth: 'Previous month',
