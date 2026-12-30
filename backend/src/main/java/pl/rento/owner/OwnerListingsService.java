@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.server.ResponseStatusException;
@@ -70,7 +71,8 @@ class OwnerListingsService {
         return Listing.from(listing);
     }
 
-    private OwnerListing lockRevision(String owner, UUID id, Long expectedRevision) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OwnerListing lockRevision(String owner, UUID id, Long expectedRevision) {
         if (expectedRevision == null || expectedRevision < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected listing revision is required");
         }
@@ -130,7 +132,7 @@ class OwnerListingsService {
         }
 
         void applyTo(OwnerListing listing) {
-            Integer rate = nightlyRateGrosz();
+            Integer rate = nightlyRatePln == null ? null : requireNightlyRate(nightlyRatePln);
             if (privateLocation != null) {
                 listing.replacePrivateLocation(privateLocation.address(), privateLocation.longitude() == null
                         ? null : point(privateLocation.longitude(), privateLocation.latitude()));
@@ -142,20 +144,16 @@ class OwnerListingsService {
             listing.replaceDetails(title, description, maxGuests, location);
             listing.getUnit().setNightlyRateGrosz(rate);
         }
+    }
 
-        private Integer nightlyRateGrosz() {
-            if (nightlyRatePln == null) {
-                return null;
-            }
-            try {
-                int rate = nightlyRatePln.scaleByPowerOfTen(2).intValueExact();
-                if (rate > 0) {
-                    return rate;
-                }
-            } catch (ArithmeticException exception) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid nightly rate", exception);
-            }
+    static int requireNightlyRate(BigDecimal pln) {
+        if (pln == null || pln.signum() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nightly rate must be positive");
+        }
+        try {
+            return pln.scaleByPowerOfTen(2).intValueExact();
+        } catch (ArithmeticException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid nightly rate", exception);
         }
     }
 

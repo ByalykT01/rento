@@ -475,6 +475,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/owner/listings/{id}/rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /** Read the reviewed base rate, revision and date-specific prices */
+        get: operations["listingRates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/owner/listings/{id}/rates/{rateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+                rateId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Create or replace a nightly price from startsOn inclusive to endsOn exclusive
+         * @description Choose a fresh UUID for a new rate. On published listings changes affect new estimates and quotes immediately. Adjacent ranges are allowed. Existing holds retain their price.
+         */
+        put: operations["setListingRate"];
+        post?: never;
+        /** Restore the base price on these dates */
+        delete: operations["removeListingRate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/owner/calendar": {
         parameters: {
             query?: never;
@@ -863,6 +906,27 @@ export interface components {
         };
         Publication: {
             published: boolean;
+            expectedRevision: components["schemas"]["ListingRevision"];
+        };
+        ListingRates: {
+            revision: components["schemas"]["ListingRevision"];
+            baseRateGrosz: number | null;
+            rates: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                startsOn: string;
+                /** Format: date */
+                endsOn: string;
+                nightlyRateGrosz: number;
+            }[];
+        };
+        RateChange: {
+            /** Format: date */
+            startsOn: string;
+            /** Format: date */
+            endsOn: string;
+            nightlyRatePln: number;
             expectedRevision: components["schemas"]["ListingRevision"];
         };
         ListingMonth: {
@@ -1993,6 +2057,90 @@ export interface operations {
             401: components["responses"]["Error401"];
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
+        };
+    };
+    listingRates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The base rate is required for dated availability, including overrides. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingRates"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+        };
+    };
+    setListingRate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+                rateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RateChange"];
+            };
+        };
+        responses: {
+            /** @description Rate saved. Reload rates before the next change. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+        };
+    };
+    removeListingRate: {
+        parameters: {
+            query: {
+                expectedRevision: components["schemas"]["ListingRevision"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+                rateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rate removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
         };
     };
     ownerCalendar: {

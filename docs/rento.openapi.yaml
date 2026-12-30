@@ -680,6 +680,68 @@ paths:
         '401': { $ref: '#/components/responses/Error401' }
         '403': { $ref: '#/components/responses/Error403' }
         '404': { $ref: '#/components/responses/Error404' }
+  /api/owner/listings/{id}/rates:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: listingRates
+      summary: Read the reviewed base rate, revision and date-specific prices
+      security:
+        - session: []
+      responses:
+        '200':
+          description: The base rate is required for dated availability, including overrides.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingRates' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+  /api/owner/listings/{id}/rates/{rateId}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+      - name: rateId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      operationId: setListingRate
+      summary: Create or replace a nightly price from startsOn inclusive to endsOn exclusive
+      description: Choose a fresh UUID for a new rate. On published listings changes affect new estimates and quotes immediately. Adjacent ranges are allowed. Existing holds retain their price.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RateChange' }
+      responses:
+        '204': { description: Rate saved. Reload rates before the next change. }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+    delete:
+      operationId: removeListingRate
+      summary: Restore the base price on these dates
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - name: expectedRevision
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/ListingRevision' }
+      responses:
+        '204': { description: Rate removed }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
   /api/owner/calendar:
     get:
       operationId: ownerCalendar
@@ -1238,6 +1300,30 @@ components:
       required: [published, expectedRevision]
       properties:
         published: { type: boolean }
+        expectedRevision: { $ref: '#/components/schemas/ListingRevision' }
+    ListingRates:
+      type: object
+      required: [revision, baseRateGrosz, rates]
+      properties:
+        revision: { $ref: '#/components/schemas/ListingRevision' }
+        baseRateGrosz: { type: [integer, 'null'], minimum: 1 }
+        rates:
+          type: array
+          items:
+            type: object
+            required: [id, startsOn, endsOn, nightlyRateGrosz]
+            properties:
+              id: { type: string, format: uuid }
+              startsOn: { type: string, format: date }
+              endsOn: { type: string, format: date }
+              nightlyRateGrosz: { type: integer, minimum: 1 }
+    RateChange:
+      type: object
+      required: [startsOn, endsOn, nightlyRatePln, expectedRevision]
+      properties:
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+        nightlyRatePln: { type: number, minimum: 0.01, maximum: 21474836.47, multipleOf: 0.01 }
         expectedRevision: { $ref: '#/components/schemas/ListingRevision' }
     ListingMonth:
       type: object
