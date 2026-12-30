@@ -1,5 +1,6 @@
 package pl.rento.testing;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -18,6 +19,13 @@ public record ListingFixture(String title, double longitude, double latitude, In
         jdbc.sql("INSERT INTO listing_units (listing_id, nightly_rate_grosz) VALUES (?, ?)")
                 .param(id).param(nightlyRateGrosz).update();
         return id;
+    }
+
+    public static void overrideRate(JdbcClient jdbc, UUID listing, LocalDate start, LocalDate end, int grosz) {
+        jdbc.sql("""
+                INSERT INTO listing_rates (id, unit_id, starts_on, ends_on, nightly_rate_grosz)
+                VALUES (?, ?, ?, ?, ?)
+                """).params(UUID.randomUUID(), listing, start, end, grosz).update();
     }
 
     public static void remove(JdbcClient jdbc, UUID listing) {

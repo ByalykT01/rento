@@ -78,6 +78,17 @@ public class ProviderCheckoutPostgisTest extends AbstractTransactionalTestNGSpri
     }
 
     @Test(groups = {"integration", "regression"})
+    public void providerAttemptUsesTheAgreedMixedTotalAfterTheOverrideIsRemoved() throws Exception {
+        var start = StayAdmission.today().plusDays(3);
+        ListingFixture.overrideRate(jdbc, listing, start.plusDays(1), start.plusDays(2), 35_000);
+        var mixed = quotes.issue(listing, new StayDates(start, start.plusDays(2)));
+        holds.accept(() -> "test-renter", mixed.id());
+        jdbc.sql("DELETE FROM listing_rates WHERE unit_id = ?").param(listing).update();
+        mvc.perform(put(ENDPOINT, mixed.id()).with(user("test-renter").roles("RENTER")).with(csrf()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.totalGrosz").value(60_000));
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void startAndResumeAnOwnedPaymentUsingTheHeldPrice() throws Exception {
         var hold = holds.accept(() -> "test-renter", booking);
         assertThat(hold.checkoutMode()).isEqualTo(CheckoutMode.PROVIDER);

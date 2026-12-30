@@ -65,6 +65,18 @@ public class QuotesAndHoldsPostgisTest extends AbstractTransactionalTestNGSpring
     }
 
     @Test(groups = {"integration", "regression"})
+    public void equalTotalWithDifferentNightlyTermsStillRequiresFreshApproval() throws Exception {
+        ListingFixture.overrideRate(jdbc, listingId, STAY.checkIn(), STAY.checkIn().plusDays(1), 20_000);
+        ListingFixture.overrideRate(jdbc, listingId, STAY.checkIn().plusDays(1), STAY.checkOut(), 30_000);
+        holdAs(RENTER, quoteId).andExpect(status().isPreconditionFailed());
+        var current = quotes.issue(listingId, STAY);
+        assertThat(current.price().totalGrosz()).isEqualTo(50_000);
+        assertThat(current.price().nightlyRateGrosz()).isNull();
+        assertThat(current.price().breakdown()).hasSize(2);
+        holdAs(RENTER, current.id()).andExpect(status().isOk());
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void rateChangeLeavesOriginalQuoteIntactAndRejectsItsHold() throws Exception {
         jdbc.sql("UPDATE listing_units SET nightly_rate_grosz = 30000 WHERE listing_id = ?")
                 .param(listingId).update();

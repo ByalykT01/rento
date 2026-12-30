@@ -145,6 +145,26 @@ public class DemoCheckoutPostgisTest extends AbstractTransactionalTestNGSpringCo
     }
 
     @Test(groups = {"integration", "regression"})
+    public void mixedRateHoldOutlivesItsQuoteAndRemovedOverride() {
+        ListingFixture.overrideRate(jdbc, listingId, checkIn.plusDays(1), checkIn.plusDays(2), 35_000);
+        var quote = quotes.issue(listingId, new StayDates(checkIn, checkIn.plusDays(2)));
+        var id = quote.id();
+        holds.accept(renter, id);
+        jdbc.sql("DELETE FROM listing_rates WHERE unit_id = ?").param(listingId).update();
+        jdbc.sql("UPDATE stay_quotes SET expires_at = now() WHERE id = ?").param(id).update();
+        quotes.removeExpired();
+
+        assertThat(quotes.findActive(id)).isEmpty();
+        assertThat(holds.accept(renter, id).totalGrosz()).isEqualTo(60_000);
+        assertThat(jdbc.sql("SELECT jsonb_array_length(price_breakdown) FROM reservation_holds WHERE quote_id = ?")
+                .param(id).query(Integer.class).single()).isEqualTo(2);
+        checkout.pay(renter, id, APPROVE);
+        checkout.captureAuthorizedPayments();
+        assertThat(checkout.list(renter).getFirst().totalGrosz()).isEqualTo(60_000);
+        assertThat(checkout.cancel(renter, id).totalGrosz()).isEqualTo(60_000);
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void acceptedHoldKeepsItsPriceAfterListingRateChanges() {
         var hold = holds.accept(renter, quoteId);
         jdbc.sql("UPDATE listing_units SET nightly_rate_grosz = 30001 WHERE listing_id = ?")

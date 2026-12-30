@@ -14,8 +14,8 @@ import tools.jackson.databind.json.JsonMapper;
 class ListingSearchQuery {
     private static final int RESULT_LIMIT = 100;
     private static final String AVAILABLE_STAY = """
-            AND u.nightly_rate_grosz IS NOT NULL
-            AND (:maxTotalGrosz::bigint IS NULL OR u.nightly_rate_grosz * :nights::bigint <= :maxTotalGrosz)
+            AND price.total_grosz IS NOT NULL
+            AND (:maxTotalGrosz::bigint IS NULL OR price.total_grosz <= :maxTotalGrosz)
             AND NOT %s
             """.formatted(ListingAvailability.BLOCK_EXISTS);
 
@@ -23,9 +23,10 @@ class ListingSearchQuery {
     private static final String SEARCH = """
             WITH grid AS (SELECT :step::double precision AS step),
             matched AS (
-                SELECT listings.id, title, max_guests AS "maxGuests", u.nightly_rate_grosz AS rate,
+                SELECT listings.id, title, max_guests AS "maxGuests", price.total_grosz AS "totalGrosz", price.breakdown,
                        ST_X(public_location) AS longitude, ST_Y(public_location) AS latitude
                 FROM listings LEFT JOIN listing_units u ON u.listing_id = listings.id
+                LEFT JOIN LATERAL listing_stay_price(listings.id, :checkIn::date, :checkOut::date, u.nightly_rate_grosz) price ON true
                 WHERE status = 'PUBLISHED'
                   AND ST_Intersects(public_location, ST_MakeEnvelope(:west, :south, :east, :north, 4326))
                   AND (:minGuests::integer IS NULL OR max_guests >= :minGuests)
@@ -73,17 +74,17 @@ class ListingSearchQuery {
                 .param("west", search.west()).param("south", search.south())
                 .param("east", search.east()).param("north", search.north())
                 .param("minGuests", search.minGuests())
+                .param("checkIn", dates == null ? null : dates.checkIn())
+                .param("checkOut", dates == null ? null : dates.checkOut())
                 .param("after", search.after(cursor)).param("limit", RESULT_LIMIT + 1);
-        if (dates != null) {
-            query.param("checkIn", dates.checkIn()).param("checkOut", dates.checkOut())
-                    .param("nights", dates.nights()).param("maxTotalGrosz", search.maxTotalGrosz());
-        }
+        if (dates != null) query.param("maxTotalGrosz", search.maxTotalGrosz());
 
         var snapshot = JsonMapper.shared().readValue(query.query(String.class).single(), Snapshot.class);
         boolean truncated = snapshot.cards().size() > RESULT_LIMIT;
         var cards = snapshot.cards().stream().limit(RESULT_LIMIT)
                 .map(card -> new Listing(card.id(), card.title(), card.longitude(), card.latitude(),
-                        card.maxGuests(), card.coverPhoto(), dates == null ? null : StayPrice.flat(dates, card.rate())))
+                        card.maxGuests(), card.coverPhoto(), dates == null ? null :
+                                StayPrice.checked(dates, "PLN", card.totalGrosz(), card.breakdown())))
                 .toList();
         return new SearchResult(cards, truncated, snapshot.total(), snapshot.features(),
                 truncated ? search.cursor(cards.getLast().id()) : null);
@@ -96,5 +97,5 @@ class ListingSearchQuery {
     record MapFeature(String id, String kind, double longitude, double latitude, long count, String title) {}
     private record Snapshot(List<Card> cards, List<MapFeature> features, long total) {}
     private record Card(UUID id, String title, double longitude, double latitude, Integer maxGuests,
-                        ListingPhoto coverPhoto, Integer rate) {}
+                        ListingPhoto coverPhoto, Long totalGrosz, List<StayPrice.RatePeriod> breakdown) {}
 }

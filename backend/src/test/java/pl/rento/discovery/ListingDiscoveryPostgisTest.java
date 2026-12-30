@@ -180,6 +180,37 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
     }
 
     @Test(groups = {"integration", "regression"})
+    public void datedSearchMatchesTheEstimateAndFiltersTheMixedStayTotal() throws Exception {
+        var start = LocalDate.of(2035, 6, 10);
+        UUID id = home(4, 25_000);
+        ListingFixture.overrideRate(jdbc, id, start.plusDays(1), start.plusDays(4), 35_000);
+        var card = readSearch(filteredStay("4", "60000")).at("/listings/0/price");
+        var estimate = mvc.perform(get("/api/listings/{id}/stay-estimate", id)
+                        .param("checkIn", "2035-06-10").param("checkOut", "2035-06-12"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(card).isEqualTo(JsonMapper.shared().readTree(estimate));
+        assertThat(card.path("totalGrosz").asLong()).isEqualTo(60_000);
+        assertThat(card.path("nightlyRateGrosz").isNull()).isTrue();
+        assertThat(readSearch(filteredStay("4", "59999")).path("total").asLong()).isZero();
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void mergesAdjacentEqualRatesAndRestoresBaseDuringGaps() throws Exception {
+        var start = LocalDate.of(2035, 6, 10);
+        UUID id = home(4, 25_000);
+        ListingFixture.overrideRate(jdbc, id, start.minusDays(1), start.plusDays(1), 30_000);
+        ListingFixture.overrideRate(jdbc, id, start.plusDays(1), start.plusDays(2), 30_000);
+        ListingFixture.overrideRate(jdbc, id, start.plusDays(3), start.plusDays(4), 31_000);
+        mvc.perform(get("/api/listings/{id}/stay-estimate", id)
+                        .param("checkIn", "2035-06-10").param("checkOut", "2035-06-15"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalGrosz").value(141_000))
+                .andExpect(jsonPath("$.breakdown.length()").value(4))
+                .andExpect(jsonPath("$.breakdown[0].nights").value(2))
+                .andExpect(jsonPath("$.breakdown[1].nightlyRateGrosz").value(25_000));
+    }
+
+    @Test(groups = {"integration", "regression"})
     public void budgetAndCapacityApplyBeforeClusteringAndPagination() throws Exception {
         for (int i = 0; i < 101; i++) home(4, 30_000);
         home(3, 25_000);
