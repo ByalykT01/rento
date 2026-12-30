@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { formatGrosz } from '../../stayFormatting'
 import { ListingCalendar } from './ListingCalendar'
 import { ListingPhotos } from './ListingPhotos'
+import { ListingRates } from './ListingRates'
 import { photoChangeKey } from './photos'
 import { hasMapPin, listingChangeKey, useListingChange, type Listing, type Session } from './listings'
 
@@ -16,7 +17,7 @@ type Props = {
 }
 
 export function ListingRow({ listing, session, onEdit, onNotice }: Props) {
-  const [panel, setPanel] = useState<'photos' | 'calendar' | null>(null)
+  const [panel, setPanel] = useState<'photos' | 'calendar' | 'rates' | null>(null)
   const publication = useListingChange(session, listing.id)
   const publishing = useIsMutating({ mutationKey: listingChangeKey(session, listing.id) }) > 0
   const changingPhotos = useIsMutating({ mutationKey: photoChangeKey(listing.id) }) > 0
@@ -59,7 +60,11 @@ export function ListingRow({ listing, session, onEdit, onNotice }: Props) {
             onClick={() => setPanel(panel === 'calendar' ? null : 'calendar')}>
             {panel === 'calendar' ? 'Hide calendar' : 'Manage calendar'}
           </Button>
-          <Button size="sm" variant={draft ? 'filled' : 'default'} disabled={needsPin || changingPhotos}
+          <Button size="sm" variant="subtle" aria-expanded={panel === 'rates'} disabled={busy}
+            onClick={() => setPanel(panel === 'rates' ? null : 'rates')}>
+            {panel === 'rates' ? 'Hide rates' : 'Manage rates'}
+          </Button>
+          <Button size="sm" variant={draft ? 'filled' : 'default'} disabled={needsPin || busy}
             aria-describedby={needsPin ? 'pin-' + listing.id : undefined}
             loading={publishing} onClick={togglePublication}>
             {draft ? 'Publish' : 'Unpublish'}
@@ -69,6 +74,7 @@ export function ListingRow({ listing, session, onEdit, onNotice }: Props) {
       {publication.isError && <Alert color="red">{publication.error.message}</Alert>}
       {panel === 'photos' && <ListingPhotos listingId={listing.id} draft={draft} session={session} busy={publishing} />}
       {panel === 'calendar' && <ListingCalendar listingId={listing.id} session={session} />}
+      {panel === 'rates' && <ListingRates listing={listing} session={session} busy={busy} />}
     </li>
   )
 }

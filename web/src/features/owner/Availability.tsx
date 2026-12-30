@@ -50,7 +50,7 @@ export function CalendarEntries({ entries, change }: { entries: CalendarEntry[];
           {item.kind === 'CONFIRMED' && 'Arrival '}{day.format(new Date(item.checkIn))} –{' '}
           {item.kind === 'CONFIRMED' && 'departure '}{day.format(new Date(item.checkOut))}
         </span>
-        {item.kind === 'BLOCK' && <Button variant="subtle" color="red.9" size="sm" disabled={change.isPending}
+        {item.kind === 'BLOCK' && <Button variant="subtle" color="red" c="red.9" size="sm" disabled={change.isPending}
           aria-label={'Remove block from ' + item.checkIn + ' to ' + item.checkOut}
           onClick={() => change.mutate({ remove: item.blockId })}>Remove</Button>}
         {item.kind === 'CONFIRMED' && <span>{formatGrosz(item.totalGrosz)}</span>}

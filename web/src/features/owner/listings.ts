@@ -59,6 +59,7 @@ async function changeListing(session: Session, change: Change) {
 }
 
 export const listingChangeKey = (session: Session, id?: string) => ['owner-listing-change', session.username, id]
+export const ratesKey = (session: Session, id?: string) => ['owner-rates', session.username, id]
 
 export function useListingChange(session: Session, id?: string) {
   const client = useQueryClient()
@@ -70,6 +71,7 @@ export function useListingChange(session: Session, id?: string) {
         await Promise.all([
           client.invalidateQueries({ queryKey: listingsKey(session) }),
           client.invalidateQueries({ queryKey: ['owner-photos', session.username, id] }),
+          client.invalidateQueries({ queryKey: ratesKey(session, id) }),
         ])
       }
     },
@@ -84,6 +86,7 @@ export function useListingChange(session: Session, id?: string) {
       await Promise.all([
         invalidateRentalSearch(client),
         invalidateListing(client, listing.id),
+        client.invalidateQueries({ queryKey: ratesKey(session, listing.id) }),
       ])
     },
   })

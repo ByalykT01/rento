@@ -88,6 +88,13 @@ export const api = {
     `${listing(id)}/photos/${encodeURIComponent(photoId)}${size === 'thumbnail' ? '?thumbnail=true' : ''}`,
   ownerCalendar: (month: string, signal: AbortSignal) =>
     http.get<Schema['ListingMonth'][]>('/api/owner/calendar', { params: { month }, signal }),
+  listingRates: (id: string, signal: AbortSignal) =>
+    http.get<Schema['ListingRates']>(`${ownerListing(id)}/rates`, { signal }),
+  setListingRate: (id: string, rateId: string, change: Schema['RateChange'], session: Schema['Session']) =>
+    http.put<Schema['Problem'] | undefined>(`${ownerListing(id)}/rates/${encodeURIComponent(rateId)}`, change, csrf(session)),
+  removeListingRate: (id: string, rateId: string, expectedRevision: number, session: Schema['Session']) =>
+    http.delete<Schema['Problem'] | undefined>(`${ownerListing(id)}/rates/${encodeURIComponent(rateId)}`,
+      { ...csrf(session), params: { expectedRevision } }),
   confirmedStays: (id: string, signal: AbortSignal) =>
     http.get<Schema['ConfirmedStay'][]>(`${ownerListing(id)}/bookings`, { signal }),
   calendarBlocks: (id: string, signal: AbortSignal) =>

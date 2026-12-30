@@ -72,7 +72,14 @@
 }
 .listing-actions button { min-height: 2.625rem; }
 @media (min-width: 58.01rem) {
-  .listing-actions { display: grid; grid-template-columns: 7rem 9rem 9.5rem 7rem; }
+  .listing-actions { display: grid; grid-template-columns: 7rem 9rem 9.5rem 8.5rem 7rem; }
+}
+.owner-panel .rate-form { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 46rem; }
+.rate-actions { grid-column: 1 / -1; }
+.owner-panel .rates-list li { grid-template-columns: 1.4fr 1fr auto; }
+@media (max-width: 42rem) {
+  .owner-panel .rates-list li { grid-template-columns: 1fr; }
+  .owner-panel .rate-form { grid-template-columns: 1fr; }
 }
 .owner-panel {
   background: #f6f9f8;

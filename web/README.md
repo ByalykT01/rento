@@ -61,7 +61,7 @@ state library, transport or backend endpoint only for a documented need.
 ## Owner workspace
 
 `OwnerDashboard` owns the portfolio filters and active editor. A listing row
-opens photos or availability on demand. Keep private details and writes inside
+opens photos, availability or nightly rates on demand. Keep private details and writes inside
 the signed-in workspace. The server checks ownership on each operation.
 
 - Publication has two states. Unpublishing returns a listing to draft.
@@ -79,6 +79,15 @@ the signed-in workspace. The server checks ownership on each operation.
   object clears the saved address. Omitting it preserves the address.
 - Keep the same upload ID when retrying the selected file. Published photos
   are read-only. Wait for photo writes to settle before changing publication.
+- **Manage rates** overrides the base nightly price for a range of dates.
+  The first night is included and the end date is excluded. Adjacent ranges
+  are allowed. A base price is required, even when an override covers the
+  whole stay. Changes to a published listing apply immediately.
+- Keep the rate editor on its original revision. If another tab changes
+  the listing, preserve the inputs for comparison and require a fresh edit.
+  Refresh the schedule and public search after a write, including a lost
+  response. See [agreed stay price](../docs/adr/0001-agreed-stay-price.md)
+  for the rollout order and how held terms survive later changes.
 - Calendar ranges include the first night and exclude checkout. Only manual
   blocks can be removed. The server makes the final conflict decision because
   holds and concurrent changes may be absent from the displayed calendar.

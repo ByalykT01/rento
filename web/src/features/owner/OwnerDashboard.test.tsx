@@ -44,6 +44,51 @@ function button(name: string | RegExp) {
   return screen.getByRole('button', { name })
 }
 
+const rate = { id: 'winter', startsOn: '2035-01-01', endsOn: '2035-02-01', nightlyRateGrosz: 32050 }
+const sheet = { revision: 0, baseRateGrosz: 25000, rates: [rate] }
+
+async function openRates() {
+  vi.spyOn(api, 'listingRates').mockResolvedValue(response(sheet))
+  const user = await openPortfolio(published)
+  await user.click(button('Manage rates'))
+  await screen.findByText(/Base rate/)
+  return user
+}
+
+it('retains the proposed price and blocks resubmission when another editor changes the listing', async () => {
+  const user = await openRates()
+  const save = vi.spyOn(api, 'setListingRate').mockResolvedValue(
+    response({ type: 'https://github.com/ByalykT01/rento#listing-changed', status: 409 }, 409))
+  await user.click(button('Edit rate from ' + rate.startsOn))
+  const price = screen.getByLabelText('Nightly rate (PLN)') as HTMLInputElement
+  await user.clear(price)
+  await user.type(price, '330.25')
+  vi.mocked(api.ownerListings).mockResolvedValue(response([{ ...published, revision: 1 }]))
+  vi.mocked(api.listingRates).mockResolvedValue(response({ ...sheet, revision: 1 }))
+  await user.click(button('Save rate'))
+
+  await screen.findByText(/Review the current rates/)
+  expect(save).toHaveBeenCalledWith(published.id, rate.id, {
+    startsOn: rate.startsOn, endsOn: rate.endsOn, expectedRevision: 0, nightlyRatePln: 330.25,
+  }, session)
+  expect(price.value).toBe('330.25')
+  expect(button('Save rate').hasAttribute('disabled')).toBe(true)
+})
+
+it('removes a rate only after confirmation and refreshes the schedule', async () => {
+  const user = await openRates()
+  const remove = vi.spyOn(api, 'removeListingRate').mockResolvedValue(response(undefined, 204))
+  await user.click(button('Remove rate from ' + rate.startsOn))
+  expect(remove).not.toHaveBeenCalled()
+  vi.mocked(api.ownerListings).mockResolvedValue(response([{ ...published, revision: 1 }]))
+  vi.mocked(api.listingRates).mockResolvedValue(response({ ...sheet, revision: 1, rates: [] }))
+  await user.click(button('Confirm removal'))
+  await screen.findByText('Rate removed.')
+  expect(remove).toHaveBeenCalledWith(published.id, rate.id, 0, session)
+  expect(screen.queryByText(/2035-01-01/)).toBeNull()
+  expect(button('Add rate').hasAttribute('disabled')).toBe(false)
+})
+
 it('returns focus to the opener when the draft editor closes', async () => {
   const user = await openPortfolio()
   const opener = button('New draft')
