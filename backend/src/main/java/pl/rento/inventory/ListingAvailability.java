@@ -18,7 +18,7 @@ public final class ListingAvailability {
                   AND (calendar.hold_id IS NULL OR EXISTS (SELECT 1 FROM reservation_holds h
                       WHERE h.quote_id = calendar.hold_id AND (h.booking_status <> 'HELD' OR h.expires_at > statement_timestamp())))
                   AND daterange(calendar.check_in, calendar.check_out, '[)')
-                      && daterange(?, ?, '[)')
+                      && daterange(:checkIn, :checkOut, '[)')
             )
             """;
 }

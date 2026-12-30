@@ -34,8 +34,8 @@ class ListingDetailsController {
             return unavailable("Listing unavailable");
         }
         var listing = rows.getFirst();
-        List<Photo> photos = rows.stream().filter(row -> row.photoId() != null)
-                .map(row -> new Photo(row.photoId(), row.width(), row.height())).toList();
+        List<ListingPhoto> photos = rows.stream().filter(row -> row.photoId() != null)
+                .map(row -> new ListingPhoto(row.photoId(), row.width(), row.height())).toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new Details(listing.id(), listing.title(), listing.description(), listing.maxGuests(),
                         listing.ownerContactAvailable(), photos));
@@ -59,7 +59,6 @@ class ListingDetailsController {
 
     record ListingRow(UUID id, String title, String description, Integer maxGuests, boolean ownerContactAvailable,
                       UUID photoId, Integer width, Integer height) {}
-    record Photo(UUID id, int width, int height) {}
     record Details(UUID id, String title, String description, Integer maxGuests, boolean ownerContactAvailable,
-                   List<Photo> photos) {}
+                   List<ListingPhoto> photos) {}
 }

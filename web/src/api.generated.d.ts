@@ -770,6 +770,9 @@ export interface components {
                 title: string;
                 longitude: number;
                 latitude: number;
+                maxGuests: number | null;
+                /** @description First active photo in upload order, or null when no photo is available. */
+                coverPhoto: components["schemas"]["ListingPhoto"] | null;
                 price: components["schemas"]["StayPrice"] | null;
             }[];
             /** @description More cards follow this page. */
@@ -1230,8 +1233,12 @@ export interface operations {
                 north: number;
                 checkIn?: string;
                 checkOut?: string;
+                /** @description Minimum declared guest capacity, inclusive. Excludes unknown capacity when set. */
+                minGuests?: number;
+                /** @description Maximum estimated price for the whole stay in PLN grosz, inclusive. Requires both dates. */
+                maxTotalGrosz?: number;
                 zoom?: number;
-                /** @description The previous page cursor for the same bounds, zoom and dates. */
+                /** @description The previous page cursor for the same bounds, zoom, dates, minimum capacity and budget. */
                 cursor?: string;
             };
             header?: never;

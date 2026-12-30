@@ -144,12 +144,20 @@ paths:
         - name: checkOut
           in: query
           schema: { type: string, format: date }
+        - name: minGuests
+          in: query
+          description: Minimum declared guest capacity, inclusive. Excludes unknown capacity when set.
+          schema: { type: integer, minimum: 1, maximum: 2147483647 }
+        - name: maxTotalGrosz
+          in: query
+          description: Maximum estimated price for the whole stay in PLN grosz, inclusive. Requires both dates.
+          schema: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }
         - name: zoom
           in: query
           schema: { type: integer, minimum: 0, maximum: 22, default: 12 }
         - name: cursor
           in: query
-          description: The previous page cursor for the same bounds, zoom and dates.
+          description: The previous page cursor for the same bounds, zoom, dates, minimum capacity and budget.
           schema: { type: string, maxLength: 256 }
       responses:
         '200':
@@ -1096,12 +1104,18 @@ components:
           type: array
           items:
             type: object
-            required: [id, title, longitude, latitude, price]
+            required: [id, title, longitude, latitude, maxGuests, coverPhoto, price]
             properties:
               id: { type: string, format: uuid }
               title: { type: string }
               longitude: { type: number }
               latitude: { type: number }
+              maxGuests: { type: [integer, 'null'], minimum: 1 }
+              coverPhoto:
+                description: First active photo in upload order, or null when no photo is available.
+                oneOf:
+                  - $ref: '#/components/schemas/ListingPhoto'
+                  - type: 'null'
               price:
                 oneOf:
                   - $ref: '#/components/schemas/StayPrice'

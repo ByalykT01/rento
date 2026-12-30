@@ -166,6 +166,76 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
                 .andExpect(status().isBadRequest());
     }
 
+    @Test(groups = {"integration", "regression"})
+    public void minimumCapacityExcludesSmallAndUnknownHomesOnlyWhenRequested() throws Exception {
+        new ListingFixture("Unknown capacity", 21.301, 52.22, null).insert(jdbc, "PUBLISHED");
+        home(3, 20_000);
+        UUID match = home(4, 30_000);
+
+        assertThat(readSearch(denseSearch()).path("total").asLong()).isEqualTo(3);
+        var result = readSearch(denseSearch().param("minGuests", "4"));
+        assertThat(result.at("/listings/0/maxGuests").asInt()).isEqualTo(4);
+        assertThat(result.path("features").size()).isOne();
+        assertThat(result.at("/features/0/id").asString()).isEqualTo(match.toString());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void budgetAndCapacityApplyBeforeClusteringAndPagination() throws Exception {
+        for (int i = 0; i < 101; i++) home(4, 30_000);
+        home(3, 25_000);
+        home(5, 30_001);
+        var first = readSearch(filteredStay("4", "60000"));
+        assertThat(first.path("total").asLong()).isEqualTo(101);
+        assertThat(first.at("/features/0/count").asLong()).isEqualTo(101);
+        assertThat(first.at("/listings/0/price/totalGrosz").asLong()).isEqualTo(60_000);
+        String cursor = first.path("nextCursor").asString();
+        var last = readSearch(filteredStay("4", "60000").param("cursor", cursor));
+        assertThat(last.path("listings").size()).isOne();
+        assertThat(last.at("/listings/0/maxGuests").asInt()).isEqualTo(4);
+        assertThat(readSearch(filteredStay("4", "59999")).path("total").asLong()).isZero();
+        mvc.perform(filteredStay("3", "60000").param("cursor", cursor)).andExpect(status().isBadRequest());
+        mvc.perform(filteredStay("4", "60001").param("cursor", cursor)).andExpect(status().isBadRequest());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void rejectsInvalidCriteriaAndUndatedBudgets() throws Exception {
+        mvc.perform(denseSearch().param("minGuests", "0")).andExpect(status().isBadRequest());
+        mvc.perform(denseSearch().param("maxTotalGrosz", "60000")).andExpect(status().isBadRequest());
+        mvc.perform(filteredStay("4", "-1")).andExpect(status().isBadRequest());
+        mvc.perform(filteredStay("4", "9007199254740992")).andExpect(status().isBadRequest());
+    }
+
+    @Test(groups = {"integration", "regression"})
+    public void coverIsTheFirstActivePhotoOfTheMatchingListing() throws Exception {
+        UUID listing = home(4, 30_000);
+        UUID first = photo(listing);
+        UUID next = photo(listing);
+        assertThat(readSearch(denseSearch()).at("/listings/0/coverPhoto/id").asString()).isEqualTo(first.toString());
+        jdbc.sql("UPDATE listing_photos SET image_bytes = NULL WHERE id = ?").param(first).update();
+        var cover = readSearch(denseSearch()).at("/listings/0/coverPhoto");
+        assertThat(cover.path("id").asString()).isEqualTo(next.toString());
+        assertThat(cover.propertyNames()).containsExactlyInAnyOrder("id", "width", "height");
+    }
+
+    private UUID home(int guests, int rate) {
+        UUID id = new ListingFixture("Group stay", 21.301, 52.22, rate).insert(jdbc, "PUBLISHED");
+        jdbc.sql("UPDATE listings SET max_guests = ? WHERE id = ?").params(guests, id).update();
+        return id;
+    }
+
+    private UUID photo(UUID listing) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO listing_photos (listing_id, id, source_digest, width, height, image_bytes)
+                VALUES (?, ?, ?, 640, 480, ?)
+                """).params(listing, id, new byte[32], new byte[]{1}).update();
+        return id;
+    }
+
+    private MockHttpServletRequestBuilder filteredStay(String guests, String total) {
+        return denseDatedSearch().param("minGuests", guests).param("maxTotalGrosz", total);
+    }
+
     private Set<String> seedDatedViewport(ListingFixture studio) throws Exception {
         assertThat(readSearch(denseDatedSearch()).path("total").asLong()).isZero();
 
@@ -190,10 +260,13 @@ public class ListingDiscoveryPostgisTest extends AbstractTransactionalTestNGSpri
         return JsonMapper.shared().readTree(json);
     }
 
-    private MockHttpServletRequestBuilder denseDatedSearch() {
+    private MockHttpServletRequestBuilder denseSearch() {
         return get("/api/listings").param("west", "21.30").param("east", "21.31")
-                .param("south", "52.21").param("north", "52.23")
-                .param("checkIn", "2035-06-10").param("checkOut", "2035-06-12");
+                .param("south", "52.21").param("north", "52.23");
+    }
+
+    private MockHttpServletRequestBuilder denseDatedSearch() {
+        return denseSearch().param("checkIn", "2035-06-10").param("checkOut", "2035-06-12");
     }
 
     private MockHttpServletRequestBuilder warsawSearch() {

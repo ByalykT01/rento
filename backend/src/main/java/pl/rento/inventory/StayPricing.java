@@ -1,6 +1,5 @@
 package pl.rento.inventory;
 
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -25,9 +24,10 @@ public class StayPricing {
                 SELECT unit.nightly_rate_grosz, %s AS blocked
                 FROM listings
                 JOIN listing_units unit ON unit.listing_id = listings.id
-                WHERE listings.id = ? AND listings.status = 'PUBLISHED'
+                WHERE listings.id = :listingId AND listings.status = 'PUBLISHED'
                 """.formatted(ListingAvailability.BLOCK_EXISTS))
-                .params(dates.checkIn(), dates.checkOut(), listingId)
+                .param("checkIn", dates.checkIn()).param("checkOut", dates.checkOut())
+                .param("listingId", listingId)
                 .query(Availability.class)
                 .optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing unavailable"));
@@ -46,7 +46,7 @@ public class StayPricing {
 
     public record Price(String currency, long nights, int nightlyRateGrosz, long totalGrosz) {
         public static Price from(StayDates dates, String currency, int nightlyRateGrosz) {
-            long nights = ChronoUnit.DAYS.between(dates.checkIn(), dates.checkOut());
+            long nights = dates.nights();
             return new Price(currency, nights, nightlyRateGrosz, nights * nightlyRateGrosz);
         }
     }
