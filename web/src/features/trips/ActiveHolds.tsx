@@ -23,7 +23,7 @@ function amount(stay: Pick<Booking, 'totalGrosz'>) {
 
 export function ActiveHolds({ session, selectedHold }: { session: RenterSession; selectedHold?: string }) {
   const { username } = session
-  const { holds, bookings, allBookings, visibleHolds, selectedBooking, bookingGroups,
+  const { holds, bookings, tripsVerified, allBookings, visibleHolds, selectedBooking, bookingGroups,
     refreshing, refreshTrips, checkout, checkoutFailed, cancellation, cancellationFailed, cancelling,
     cancellingId, setCancellingId } = useTrips(session, selectedHold)
 
@@ -32,8 +32,8 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
       <Text size="sm" c="var(--muted)">Manage reservations, payments and your stays.</Text>
       <Button variant="default" size="sm" loading={refreshing} onClick={() => void refreshTrips()}>Refresh trips</Button>
     </Group>
-    {(holds.isPending || bookings.isPending) && <Loading />}
-    {!selectedHold && holds.isSuccess && bookings.isSuccess && holds.data.length === 0 && bookings.data.length === 0 &&
+    {!tripsVerified && !holds.isError && !bookings.isError && <Loading />}
+    {!selectedHold && tripsVerified && !visibleHolds.length && !allBookings.length &&
       <EmptyState>No trips yet. <Link to="/">Find a rental</Link> to reserve your dates.</EmptyState>}
     {holds.isError && <Alert color="red">
       <Stack gap="xs">
@@ -47,7 +47,7 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
       <Title order={2}>Selected reservation</Title>
       <Link to="/trips" search={{}}>View all holds</Link>
     </Group>}
-    {selectedHold && holds.isSuccess && bookings.isSuccess && visibleHolds.length === 0 && !selectedBooking &&
+    {selectedHold && tripsVerified && visibleHolds.length === 0 && !selectedBooking &&
       <ProviderCheckout key={selectedHold} id={selectedHold} session={session} active={false} />}
     {!!visibleHolds.length && <Stack component="section" gap="md">
       {!selectedHold && <Title order={2}>Your active holds</Title>}
@@ -98,6 +98,7 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
     <Modal opened={!!cancellingId} onClose={() => {
       if (!cancellation.isPending) setCancellingId(undefined)
     }} title="Cancel booking?" centered closeOnClickOutside={!cancellation.isPending}
+      closeButtonProps={{ 'aria-label': 'Close cancellation dialog' }}
       closeOnEscape={!cancellation.isPending} withCloseButton={!cancellation.isPending}>
       <Stack gap="md">
         {cancelling ? <>
@@ -111,7 +112,7 @@ export function ActiveHolds({ session, selectedHold }: { session: RenterSession;
         </> : <Text>Cancellation is unavailable. Close this dialog and refresh your trips.</Text>}
         <Group justify="flex-end">
           <Button variant="default" disabled={cancellation.isPending} onClick={() => setCancellingId(undefined)}>{cancelling ? 'Keep booking' : 'Close'}</Button>
-          <Button color="red" loading={cancellation.isPending} disabled={!cancelling?.cancellable}
+          <Button color="red.9" loading={cancellation.isPending} disabled={!cancelling?.cancellable}
             onClick={() => cancelling && cancellation.mutate(cancelling.id)}>Confirm cancellation</Button>
         </Group>
       </Stack>

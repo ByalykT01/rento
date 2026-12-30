@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -10,6 +10,7 @@ import { sessionClient } from '../../session'
 import { renderWithProviders } from '../../test/render'
 import { response } from '../../test/response'
 import { rememberCheckout } from './checkoutReturn'
+import * as tripRequest from './tripRequest'
 
 const renter = { username: 'Ola', csrfHeader: 'X-CSRF', csrfToken: 'test-token' }
 const id = '11111111-2222-4333-8444-555555555555'
@@ -57,6 +58,51 @@ it('recovers the booking after a lost payment response without paying twice', as
   expect(pay).toHaveBeenCalledOnce()
   expect(screen.queryByRole('button', { name: 'Pay with demo funds' })).toBeNull()
   expect(screen.queryByText(/Payment could not be verified/)).toBeNull()
+})
+
+it('keeps bookings private when a denied read is followed by a network failure', async () => {
+  vi.spyOn(tripRequest, 'retryTripRequest').mockReturnValue(false)
+  const bookings = vi.mocked(api.bookings).mockResolvedValue(response([booking]))
+  const user = openTrips()
+  await screen.findByText('Confirmed')
+  const refresh = screen.getByRole('button', { name: 'Refresh trips' })
+
+  bookings.mockResolvedValue(response([], 403))
+  await user.click(refresh)
+  await screen.findByRole('link', { name: 'Sign in again' })
+  bookings.mockRejectedValue(new Error('Offline'))
+  await user.click(refresh)
+  await screen.findByRole('button', { name: 'Check again' })
+  expect(screen.queryByText(booking.title)).toBeNull()
+})
+
+it('waits for new bookings on returning to a previously payable hold', async () => {
+  vi.mocked(api.holds).mockResolvedValue(response([hold]))
+  const user = openTrips()
+  await screen.findByText('Pay with demo funds')
+  await user.click(screen.getByRole('link', { name: booking.title }))
+  await screen.findByText('Your reservation')
+
+  let confirm!: () => void
+  const pending = new Promise<void>(resolve => { confirm = resolve })
+  vi.mocked(api.bookings).mockImplementation(async () => {
+    await pending
+    return response([booking])
+  })
+  await user.click(screen.getByRole('link', { name: 'Trips' }))
+  await screen.findByText('Refresh trips')
+  expect(screen.queryByText('Pay with demo funds')).toBeNull()
+  confirm()
+  await screen.findByText('Confirmed')
+})
+
+it('suspends checkout while a failed bookings refresh is retrying', async () => {
+  vi.mocked(api.holds).mockResolvedValue(response([hold]))
+  const user = openTrips()
+  await screen.findByText('Pay with demo funds')
+  vi.mocked(api.bookings).mockResolvedValue(response([], 503))
+  await user.click(screen.getByText('Refresh trips'))
+  await waitFor(() => expect(screen.queryByText('Pay with demo funds')).toBeNull())
 })
 
 it('keeps stale holds out of checkout until bookings can be verified again', async () => {
