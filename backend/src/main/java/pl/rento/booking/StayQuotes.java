@@ -2,6 +2,7 @@ package pl.rento.booking;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,7 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import pl.rento.inventory.StayDates;
 import pl.rento.inventory.StayAdmission;
 import pl.rento.inventory.StayPricing;
-import pl.rento.inventory.StayPricing.Price;
+import pl.rento.inventory.StayPrice;
+import tools.jackson.databind.json.JsonMapper;
 
 @Service
 class StayQuotes {
@@ -27,14 +29,14 @@ class StayQuotes {
 
     Quote issue(UUID listingId, StayDates dates) {
         StayAdmission.requireBookable(dates);
-        Price price = pricing.forAvailableStay(listingId, dates);
+        StayPrice price = pricing.forAvailableStay(listingId, dates);
         return jdbc.sql("""
-                INSERT INTO stay_quotes (id, unit_id, check_in, check_out, currency, nightly_rate_grosz)
-                VALUES (?, ?, ?, ?, ?, ?)
-                RETURNING id, unit_id, check_in, check_out, currency, nightly_rate_grosz, expires_at
+                INSERT INTO stay_quotes (id, unit_id, check_in, check_out, currency, nightly_rate_grosz, price_breakdown)
+                VALUES (?, ?, ?, ?, ?, ?, ?::jsonb)
+                RETURNING id, unit_id, check_in, check_out, currency, total_grosz, price_breakdown::text, expires_at
                 """)
                 .params(UUID.randomUUID(), listingId, dates.checkIn(), dates.checkOut(),
-                        price.currency(), price.nightlyRateGrosz())
+                        price.currency(), price.nightlyRateGrosz(), JsonMapper.shared().writeValueAsString(price.breakdown()))
                 .query(StoredQuote.class)
                 .single()
                 .toQuote();
@@ -42,7 +44,7 @@ class StayQuotes {
 
     Optional<Quote> findActive(UUID id) {
         return jdbc.sql("""
-                SELECT id, unit_id, check_in, check_out, currency, nightly_rate_grosz, expires_at
+                SELECT id, unit_id, check_in, check_out, currency, total_grosz, price_breakdown::text, expires_at
                 FROM stay_quotes WHERE id = ? AND expires_at > statement_timestamp()
                 """)
                 .param(id)
@@ -72,12 +74,13 @@ class StayQuotes {
     }
 
     private record StoredQuote(UUID id, UUID unitId, LocalDate checkIn, LocalDate checkOut,
-                               String currency, int nightlyRateGrosz, OffsetDateTime expiresAt) {
+                               String currency, long totalGrosz, String priceBreakdown, OffsetDateTime expiresAt) {
         Quote toQuote() {
-            return new Quote(id, unitId, checkIn, checkOut,
-                    Price.from(new StayDates(checkIn, checkOut), currency, nightlyRateGrosz), expiresAt);
+            var periods = JsonMapper.shared().readValue(priceBreakdown, StayPrice.RatePeriod[].class);
+            var price = StayPrice.checked(new StayDates(checkIn, checkOut), currency, totalGrosz, List.of(periods));
+            return new Quote(id, unitId, checkIn, checkOut, price, expiresAt);
         }
     }
 
-    record Quote(UUID id, UUID listingId, LocalDate checkIn, LocalDate checkOut, Price price, OffsetDateTime expiresAt) {}
+    record Quote(UUID id, UUID listingId, LocalDate checkIn, LocalDate checkOut, StayPrice price, OffsetDateTime expiresAt) {}
 }

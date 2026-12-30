@@ -1046,7 +1046,12 @@ components:
           checkIn: '2035-06-10'
           checkOut: '2035-06-12'
           expiresAt: '2035-06-01T12:15:00Z'
-          price: { currency: PLN, nights: 2, nightlyRateGrosz: 25000, totalGrosz: 50000 }
+          price:
+            currency: PLN
+            nights: 2
+            nightlyRateGrosz: 25000
+            totalGrosz: 50000
+            breakdown: [{ nights: 2, nightlyRateGrosz: 25000 }]
     Hold:
       allOf:
         - $ref: '#/components/schemas/StayDates'
@@ -1164,12 +1169,22 @@ components:
         nextCursor: { type: [string, 'null'] }
     StayPrice:
       type: object
-      required: [currency, nights, nightlyRateGrosz, totalGrosz]
+      required: [currency, nights, nightlyRateGrosz, totalGrosz, breakdown]
       properties:
         currency: { const: PLN }
         nights: { type: integer, minimum: 1 }
-        nightlyRateGrosz: { type: integer, minimum: 1 }
+        nightlyRateGrosz: { type: [integer, 'null'], minimum: 1, description: Null when nights have different rates. }
         totalGrosz: { type: integer, minimum: 1, description: One PLN is 100 grosz. }
+        breakdown:
+          type: array
+          minItems: 1
+          description: Consecutive groups of nights in order from check-in. Equal adjacent rates form one group.
+          items:
+            type: object
+            required: [nights, nightlyRateGrosz]
+            properties:
+              nights: { type: integer, minimum: 1 }
+              nightlyRateGrosz: { type: integer, minimum: 1 }
     PrivateLocation:
       type: object
       required: [address, longitude, latitude]

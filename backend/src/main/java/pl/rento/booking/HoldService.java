@@ -39,7 +39,7 @@ class HoldService {
 
     private static final String SELECT_HOLD = """
             SELECT quote_id, unit_id, check_in, check_out, expires_at, currency, checkout_mode,
-                   nightly_rate_grosz::bigint * (check_out - check_in) AS total_grosz
+                   total_grosz
             FROM reservation_holds WHERE renter = ? AND booking_status = 'HELD' AND expires_at > statement_timestamp()
               AND check_in >= (statement_timestamp() AT TIME ZONE 'Europe/Warsaw')::date
             """;
@@ -77,8 +77,8 @@ class HoldService {
         jdbc.sql(ListingAvailability.RELEASE_EXPIRED).param(quote.listingId()).update();
         int saved = jdbc.sql("""
                 INSERT INTO reservation_holds
-                    (quote_id, renter, unit_id, check_in, check_out, currency, nightly_rate_grosz, expires_at, checkout_mode)
-                SELECT id, ?, unit_id, check_in, check_out, currency, nightly_rate_grosz,
+                    (quote_id, renter, unit_id, check_in, check_out, currency, nightly_rate_grosz, price_breakdown, expires_at, checkout_mode)
+                SELECT id, ?, unit_id, check_in, check_out, currency, nightly_rate_grosz, price_breakdown,
                        statement_timestamp() + interval '10 minutes', ?
                 FROM stay_quotes WHERE id = ? AND expires_at > statement_timestamp()
                   AND check_in >= (statement_timestamp() AT TIME ZONE 'Europe/Warsaw')::date

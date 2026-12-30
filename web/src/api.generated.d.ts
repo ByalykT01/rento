@@ -705,7 +705,13 @@ export interface components {
          *         "currency": "PLN",
          *         "nights": 2,
          *         "nightlyRateGrosz": 25000,
-         *         "totalGrosz": 50000
+         *         "totalGrosz": 50000,
+         *         "breakdown": [
+         *           {
+         *             "nights": 2,
+         *             "nightlyRateGrosz": 25000
+         *           }
+         *         ]
          *       }
          *     }
          */
@@ -814,9 +820,15 @@ export interface components {
             /** @constant */
             currency: "PLN";
             nights: number;
-            nightlyRateGrosz: number;
+            /** @description Null when nights have different rates. */
+            nightlyRateGrosz: number | null;
             /** @description One PLN is 100 grosz. */
             totalGrosz: number;
+            /** @description Consecutive groups of nights in order from check-in. Equal adjacent rates form one group. */
+            breakdown: {
+                nights: number;
+                nightlyRateGrosz: number;
+            }[];
         };
         PrivateLocation: {
             address: string;

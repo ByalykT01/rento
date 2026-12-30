@@ -52,7 +52,7 @@ class PaymentAttempts {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var hold = jdbc.sql("""
                 SELECT checkout_mode, booking_status, currency, check_in, expires_at,
-                       nightly_rate_grosz::bigint * (check_out - check_in) AS total_grosz
+                       total_grosz
                 FROM reservation_holds WHERE quote_id = ? AND renter = ? FOR UPDATE
                 """).params(id, renter.getName()).query(HeldStay.class).optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

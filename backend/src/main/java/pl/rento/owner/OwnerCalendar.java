@@ -31,7 +31,7 @@ class OwnerCalendar {
         requireOwnership(owner, id);
         return jdbc.query("""
                 SELECT check_in, check_out, currency,
-                       nightly_rate_grosz::bigint * (check_out - check_in) AS total_grosz
+                       total_grosz
                 FROM reservation_holds
                 WHERE unit_id = ? AND booking_status = 'CONFIRMED'
                 ORDER BY check_in

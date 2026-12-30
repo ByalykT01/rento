@@ -46,7 +46,7 @@ class BookingService {
 
     private static final String SELECT_BOOKING = """
             SELECT h.quote_id AS id, l.title, h.check_in, h.check_out, h.currency,
-                   h.nightly_rate_grosz::bigint * (h.check_out - h.check_in) AS total_grosz,
+                   h.total_grosz,
                    h.booking_status AS status, h.checkout_mode,
                    p.provider, p.provider_account, p.status AS payment_status,
                    r.status AS refund_status, r.total_grosz AS refund_total, r.purpose AS refund_purpose

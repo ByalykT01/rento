@@ -55,7 +55,7 @@ class PaymentWorkRepository {
                 """).param(id).query(String.class).single();
         var hold = jdbc.sql("""
                 SELECT booking_status, checkout_mode, check_in, expires_at, currency,
-                       nightly_rate_grosz::bigint * (check_out - check_in) AS total_grosz
+                       total_grosz
                 FROM reservation_holds WHERE quote_id = ? FOR UPDATE
                 """).param(id).query(Hold.class).single();
         String intent = jdbc.sql("SELECT coalesce(provider_intent_id, '') FROM payment_attempts WHERE booking_id = ? FOR UPDATE")

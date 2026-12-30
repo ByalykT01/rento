@@ -28,7 +28,7 @@ class PortfolioCalendar {
                        CASE WHEN c.hold_id IS NULL THEN c.id END AS block_id,
                        CASE WHEN h.booking_status = 'CONFIRMED' THEN h.currency END AS currency,
                        CASE WHEN h.booking_status = 'CONFIRMED'
-                            THEN h.nightly_rate_grosz::bigint * (h.check_out - h.check_in) END AS total_grosz
+                            THEN h.total_grosz END AS total_grosz
                 FROM listings l
                 LEFT JOIN (unit_calendar c LEFT JOIN reservation_holds h ON h.quote_id = c.hold_id)
                   ON c.unit_id = l.id AND c.check_in < :until

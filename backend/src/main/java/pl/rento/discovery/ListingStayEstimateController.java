@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import pl.rento.inventory.StayDates;
 import pl.rento.inventory.StayAdmission;
+import pl.rento.inventory.StayPrice;
 import pl.rento.inventory.StayPricing;
 
 @RestController
@@ -24,7 +25,7 @@ class ListingStayEstimateController {
     }
 
     @GetMapping("/api/listings/{id}/stay-estimate")
-    ResponseEntity<StayPricing.Price> estimate(
+    ResponseEntity<StayPrice> estimate(
             @PathVariable UUID id,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {

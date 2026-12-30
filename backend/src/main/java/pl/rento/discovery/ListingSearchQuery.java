@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import pl.rento.inventory.ListingAvailability;
-import pl.rento.inventory.StayPricing;
+import pl.rento.inventory.StayPrice;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
@@ -83,7 +83,7 @@ class ListingSearchQuery {
         boolean truncated = snapshot.cards().size() > RESULT_LIMIT;
         var cards = snapshot.cards().stream().limit(RESULT_LIMIT)
                 .map(card -> new Listing(card.id(), card.title(), card.longitude(), card.latitude(),
-                        card.maxGuests(), card.coverPhoto(), dates == null ? null : StayPricing.Price.from(dates, "PLN", card.rate())))
+                        card.maxGuests(), card.coverPhoto(), dates == null ? null : StayPrice.flat(dates, card.rate())))
                 .toList();
         return new SearchResult(cards, truncated, snapshot.total(), snapshot.features(),
                 truncated ? search.cursor(cards.getLast().id()) : null);
@@ -92,7 +92,7 @@ class ListingSearchQuery {
     record SearchResult(List<Listing> listings, boolean truncated, long total, List<MapFeature> features,
                         String nextCursor) {}
     record Listing(UUID id, String title, double longitude, double latitude, Integer maxGuests,
-                   ListingPhoto coverPhoto, StayPricing.Price price) {}
+                   ListingPhoto coverPhoto, StayPrice price) {}
     record MapFeature(String id, String kind, double longitude, double latitude, long count, String title) {}
     private record Snapshot(List<Card> cards, List<MapFeature> features, long total) {}
     private record Card(UUID id, String title, double longitude, double latitude, Integer maxGuests,

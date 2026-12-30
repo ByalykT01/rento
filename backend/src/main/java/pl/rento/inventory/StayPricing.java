@@ -15,7 +15,7 @@ public class StayPricing {
         this.jdbc = jdbc;
     }
 
-    public Price forAvailableStay(UUID listingId, StayDates dates) {
+    public StayPrice forAvailableStay(UUID listingId, StayDates dates) {
         if (!dates.isValid()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid stay dates");
         }
@@ -39,15 +39,8 @@ public class StayPricing {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Nightly rate unavailable");
         }
 
-        return Price.from(dates, "PLN", stay.nightlyRateGrosz());
+        return StayPrice.flat(dates, stay.nightlyRateGrosz());
     }
 
     private record Availability(Integer nightlyRateGrosz, boolean blocked) {}
-
-    public record Price(String currency, long nights, int nightlyRateGrosz, long totalGrosz) {
-        public static Price from(StayDates dates, String currency, int nightlyRateGrosz) {
-            long nights = dates.nights();
-            return new Price(currency, nights, nightlyRateGrosz, nights * nightlyRateGrosz);
-        }
-    }
 }
